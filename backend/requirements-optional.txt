@@ -1,0 +1,4 @@
+# Optional: word-accurate caption timing with faster-whisper (CPU, INT8).
+# Install with: .venv/bin/pip install -r backend/requirements-optional.txt
+# Then choose "faster-whisper" as the subtitle engine in Settings.
+faster-whisper>=1.0

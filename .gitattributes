@@ -1,0 +1,14 @@
+# Normalise text files; keep shell scripts on LF so they still run from WSL or Git Bash on Windows.
+* text=auto
+*.sh text eol=lf
+
+# Binary files
+*.mp4 binary
+*.m4a binary
+*.wav binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.ico binary
+*.onnx binary
+*.db binary

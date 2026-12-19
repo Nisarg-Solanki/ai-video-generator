@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------------------
+# Secrets and machine-local configuration
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# ---------------------------------------------------------------------------
+# Runtime data (recreated by the app or by the setup steps)
+# ---------------------------------------------------------------------------
+# SQLite database: projects, jobs AND API keys saved on the Settings page
+data/
+# Downloaded media, scene clips, renders, generated music, caches
+storage/
+logs/
+run/
+
+# Downloaded models: scripts/install_voices.py fetches the Piper voices again
+models/
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Frontend (frontend/.gitignore has the full Next.js list)
+# ---------------------------------------------------------------------------
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/*.tsbuildinfo
+frontend/next-env.d.ts
+
+# ---------------------------------------------------------------------------
+# Temporary render files
+# ---------------------------------------------------------------------------
+*.part
+*.part.mp4
+
+# ---------------------------------------------------------------------------
+# OS and editors
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
