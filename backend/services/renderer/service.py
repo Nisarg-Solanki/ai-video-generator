@@ -30,6 +30,7 @@ from backend.utils.text import slugify, stable_hash
 
 log = logging.getLogger(__name__)
 RENDER_VERSION = 5  # 5: headline moves to the lower third when captions are at the top
+ANIMATION_VERSION = 2  # bump when the compositor output changes for the same spec
 KEEP_RENDERS = 3
 
 Progress = Callable[[float, str], None]
@@ -93,6 +94,32 @@ class RenderService:
         except RenderError:
             return None
 
+    def _animation_spec(self, project: Project, scene: Scene, item: TimelineItem,
+                        out: dict[str, Any]) -> dict[str, Any] | None:
+        """The compositor spec for an animated scene, or None to use the Ken Burns renderer
+        (Traditional mode, a scene without a direction, or a video background)."""
+        if not project.is_animated or not scene.animation or scene.media_asset is None:
+            return None
+        if scene.media_asset.media_type != "image":
+            return None  # footage already moves; it is rendered as in Traditional mode
+        from backend.services.animation.depth import depth_for
+        from backend.services.animation.presets import normalize_settings
+        from backend.services.animation.spec import build_spec
+
+        background = Path(scene.media_asset.local_path)
+        cutouts = {a.key: a.cutout_path for a in project.art_assets
+                   if a.kind == "character" and a.status == "ready" and a.cutout_path and Path(a.cutout_path).exists()}
+        try:
+            depth = str(depth_for(background))
+        except (ValueError, OSError) as exc:
+            log.warning("depth map failed for %s: %s", background.name, exc)
+            depth = None
+        sentences = scene.audio_asset.segments if scene.audio_asset else []
+        return build_spec(direction=scene.animation, duration=item.duration, narration_offset=item.narration_offset,
+                          sentences=sentences or [], size=(out["width"], out["height"]), fps=out["fps"],
+                          intensity=normalize_settings(project.animation)["intensity"], background=str(background),
+                          depth=depth, cutouts=cutouts, seed=int(stable_hash(scene.id)[:6], 16))
+
     def _motion(self, scene: Scene, position: int) -> str:
         return scene.motion if scene.motion and scene.motion != "auto" else AUTO_MOTION_CYCLE[position % len(AUTO_MOTION_CYCLE)]
 
@@ -110,13 +137,22 @@ class RenderService:
         W, H, fps = out["width"], out["height"], out["fps"]
         overlay_start = max(0.3, item.transition_duration * 0.8)
         overlay_end = min(item.duration - 0.3, overlay_start + 4.0)
-        key = stable_hash({
+        anim = self._animation_spec(project, scene, item, out)
+        anim_fp = None
+        if anim is not None:
+            files = [anim["background"]["image"], anim["background"]["depth"]] + [c["image"] for c in anim["characters"]]
+            anim_fp = {"v": ANIMATION_VERSION, "spec": anim,
+                       "files": [self._media_fingerprint(Path(f)) for f in files if f and Path(f).exists()]}
+        key_data = {
             "v": RENDER_VERSION, "media": self._media_fingerprint(media), "type": scene.media_asset.media_type,
             "dur": item.duration, "offset": item.narration_offset, "motion": motion,
             "strength": style["motion_strength"], "grade": style["grade"], "overlay": scene.text_overlay.strip(),
             "ov": [overlay_start, overlay_end], "cues": cues, "cap": cap_style, "W": W, "H": H, "fps": fps,
             "lang": project.language, "style": project.style,
-        })
+        }
+        if anim_fp is not None:  # only animated scenes: Traditional clips keep their cached hashes
+            key_data["anim"] = anim_fp
+        key = stable_hash(key_data)
         clip = clips_dir / f"scene_{scene.id}.mp4"
         if scene.clip_hash == key and clip.exists():
             return False
@@ -134,11 +170,17 @@ class RenderService:
         if cues:
             track = tr.build_caption_track(cues, W, H, cap_style, project.language, item.narration_offset,
                                            item.duration, work / "captions")
+        media_type, source_duration = scene.media_asset.media_type, scene.media_asset.duration
+        if anim is not None:
+            from backend.services.animation.compositor import render_scene
+            settings = get_settings()
+            media = render_scene(anim, work / "animated.mp4", settings.ffmpeg, settings.ffmpeg_threads)
+            media_type, source_duration = "video", item.duration
         self.renderer.render_clip(ClipSpec(
             out_path=clip, width=W, height=H, fps=fps, duration=item.duration, media_path=media,
-            media_type=scene.media_asset.media_type, motion=motion, motion_strength=style["motion_strength"],
+            media_type=media_type, motion=motion, motion_strength=style["motion_strength"],
             grade=style["grade"], overlays=overlays, caption_track=track,
-            source_duration=scene.media_asset.duration))
+            source_duration=source_duration))
         shutil.rmtree(work, ignore_errors=True)
         scene.clip_path, scene.clip_hash, scene.clip_duration = str(clip), key, item.duration
         scene.status = "rendered"
@@ -203,7 +245,8 @@ class RenderService:
 
         providers = sorted({s.media_asset.provider for s in scenes if s.media_asset})
         provider_names = {"pixabay": "Pixabay", "pexels": "Pexels", "openverse": "Openverse contributors",
-                          "upload": "own media", "generated": "generated graphics", "mock": "test media"}
+                          "upload": "own media", "generated": "generated graphics", "mock": "test media",
+                          "ai_art": "art drawn locally (SDXL-Lightning)"}
         credits_line = "Visuals: " + ", ".join(provider_names.get(p, p) for p in providers) + \
                        " · Narration: local AI voice · Full credits in description"
 
@@ -312,6 +355,8 @@ class RenderService:
                 lines.append(f"Scene {i}: own media")
             elif m.provider == "generated":
                 lines.append(f"Scene {i}: generated title card")
+            elif m.provider == "ai_art":
+                lines.append(f"Scene {i}: {m.attribution} — License: {m.license}")
             else:
                 lic = f" — License: {m.license}" + (f" ({m.license_url})" if m.license_url else "")
                 lines.append(f"Scene {i}: {m.attribution or m.author}{lic}")

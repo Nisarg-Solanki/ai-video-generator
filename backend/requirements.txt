@@ -6,6 +6,7 @@ pydantic-settings>=2.6
 httpx>=0.27
 pillow>=11
 numpy>=2
+opencv-python-headless>=4.10   # animated mode compositor (also used by its tests)
 python-multipart>=0.0.12
 piper-tts>=1.3
 # tests

@@ -2,11 +2,12 @@
 
 import clsx from "clsx";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Clapperboard, ImageOff, Mic, Plus, RefreshCw, Save, Search, Sparkles, Trash2, Wand2,
+  AlertTriangle, ArrowDown, ArrowUp, Clapperboard, ImageOff, Mic, Palette, Plus, RefreshCw, Save, Search, Sparkles, Trash2, Wand2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import { blankDirection, CharacterOverlay, cleanDirection, DirectionEditor } from "@/components/direction-editor";
 import { isActive } from "@/components/project-bits";
 import { MediaPreview } from "@/components/scene-media";
 import { useProject } from "@/components/project-context";
@@ -14,7 +15,7 @@ import { useToast } from "@/components/toast";
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Modal, Segmented, Select, Textarea } from "@/components/ui";
 import { api, assetUrl, formatDuration, wordCount } from "@/lib/api";
 import { useAsync, useOptions } from "@/lib/hooks";
-import type { Project, Scene, Timeline } from "@/lib/types";
+import type { Direction, Project, Scene, Timeline } from "@/lib/types";
 
 function sceneSeconds(s: Scene): number {
   return s.clip_duration ?? (s.audio ? s.audio.duration + 0.8 : s.estimated_duration + 0.8);
@@ -67,6 +68,7 @@ type Draft = {
   transition: string;
   transition_duration: number;
   duration_override: string;
+  animation: Direction | null;
 };
 
 function toDraft(s: Scene): Draft {
@@ -81,6 +83,7 @@ function toDraft(s: Scene): Draft {
     transition: s.transition,
     transition_duration: s.transition_duration,
     duration_override: s.duration_override ? String(s.duration_override) : "",
+    animation: cleanDirection(s.animation),
   };
 }
 
@@ -97,6 +100,7 @@ function changes(s: Scene, d: Draft): Record<string, unknown> {
   if (d.transition !== base.transition) out.transition = d.transition;
   if (d.transition_duration !== base.transition_duration) out.transition_duration = d.transition_duration;
   if (d.duration_override !== base.duration_override) out.duration_override = d.duration_override ? Number(d.duration_override) : 0;
+  if (d.animation && JSON.stringify(d.animation) !== JSON.stringify(base.animation)) out.animation = d.animation;
   return out;
 }
 
@@ -115,6 +119,9 @@ function SceneEditor({ scene, project, onSelect }: { scene: Scene; project: Proj
   const dirty = Object.keys(diff).length > 0;
   const position = project.scenes.findIndex((s) => s.id === scene.id);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  const animated = project.video_mode === "animated";
+  const drawn = scene.media?.provider === "ai_art";
+  const place = project.art.find((a) => a.kind === "place" && a.key === draft.animation?.place);
 
   async function run<T>(name: string, fn: () => Promise<T>, ok?: string): Promise<T | undefined> {
     setBusy(name);
@@ -166,7 +173,7 @@ function SceneEditor({ scene, project, onSelect }: { scene: Scene; project: Proj
     setNewNarration("");
     const added = p.scenes.find((s) => !before.has(s.id));
     if (added) onSelect(added.id);
-  }, "Scene added — pick media for it");
+  }, animated ? "Scene added. It is directed and drawn on the next render." : "Scene added — pick media for it");
 
   const regenerate = () => run("regen", async () => {
     const { job } = await api.regenerateScene(scene.id, regen);
@@ -178,6 +185,11 @@ function SceneEditor({ scene, project, onSelect }: { scene: Scene; project: Proj
     const { job } = await api.autoMedia(scene.id);
     trackJob(job);
   }, "Searching for new media…");
+
+  const usePlace = () => run("place", async () => {
+    await api.usePlace(scene.id);
+    await refresh();
+  }, "Back to the drawn place");
 
   return (
     <div className="space-y-5">
@@ -193,7 +205,9 @@ function SceneEditor({ scene, project, onSelect }: { scene: Scene; project: Proj
         }>
         <div className="grid gap-5 md:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
           <div className="space-y-2">
-            <MediaPreview scene={{ ...scene, text_overlay: draft.text_overlay }} aspect={project.aspect_ratio} className={project.aspect_ratio === "9:16" ? "mx-auto max-w-[200px]" : ""} />
+            <MediaPreview scene={{ ...scene, text_overlay: draft.text_overlay }} aspect={project.aspect_ratio} className={project.aspect_ratio === "9:16" ? "mx-auto max-w-[200px]" : ""}>
+              {animated && drawn && <CharacterOverlay direction={draft.animation} art={project.art} />}
+            </MediaPreview>
             {scene.media && (
               <p className="text-[11px] leading-snug text-zinc-500">
                 {scene.media.attribution || `${scene.media.author} · ${scene.media.license}`}
@@ -203,9 +217,15 @@ function SceneEditor({ scene, project, onSelect }: { scene: Scene; project: Proj
             <div className="flex flex-wrap gap-2">
               <Link href={`/projects/${project.id}/scenes/${scene.id}/media`}
                 className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-medium text-white hover:bg-brand-500", locked && "pointer-events-none opacity-50")}>
-                <Search className="h-3.5 w-3.5" /> Choose media
+                <Search className="h-3.5 w-3.5" /> {animated ? "Use other media" : "Choose media"}
               </Link>
-              <Button size="sm" variant="secondary" disabled={locked} loading={busy === "auto"} onClick={autoMedia} icon={<RefreshCw className="h-3.5 w-3.5" />}>Find another</Button>
+              {!animated && (
+                <Button size="sm" variant="secondary" disabled={locked} loading={busy === "auto"} onClick={autoMedia} icon={<RefreshCw className="h-3.5 w-3.5" />}>Find another</Button>
+              )}
+              {animated && !drawn && place?.status === "ready" && (
+                <Button size="sm" variant="secondary" disabled={locked || dirty} title={dirty ? "Save first" : undefined} loading={busy === "place"} onClick={usePlace}
+                  icon={<Palette className="h-3.5 w-3.5" />}>Use drawn place</Button>
+              )}
             </div>
           </div>
           <div className="space-y-4">
@@ -230,27 +250,49 @@ function SceneEditor({ scene, project, onSelect }: { scene: Scene; project: Proj
         </div>
       </Card>
 
+      {animated && (
+        <Card title="Animation"
+          subtitle={draft.animation
+            ? `${scene.animation?.source === "manual" ? "Set by you" : "Chosen by the AI director"}. Changes show in the next render.`
+            : undefined}>
+          {!options ? null : draft.animation ? (
+            <DirectionEditor value={draft.animation} onChange={(d) => set("animation", d)} art={project.art} options={options.animation} disabled={locked} />
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-zinc-400">Not directed yet. The AI picks characters, place, camera and effects on the next render.</p>
+              <Button size="sm" variant="secondary" disabled={locked || !project.art.length} onClick={() => set("animation", blankDirection(project.art))}>Direct it myself</Button>
+            </div>
+          )}
+        </Card>
+      )}
+
       <Card title="Visuals & timing">
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Scene title"><Input value={draft.title} disabled={locked} onChange={(e) => set("title", e.target.value)} /></Field>
           <Field label="On-screen text" hint="Short headline shown over the footage. Leave empty for none.">
             <Input value={draft.text_overlay} maxLength={120} disabled={locked} onChange={(e) => set("text_overlay", e.target.value)} />
           </Field>
-          <Field label="Search keywords" hint="Comma separated; used to find stock media.">
-            <Input value={draft.keywords} disabled={locked} onChange={(e) => set("keywords", e.target.value)} />
-          </Field>
-          <Field label="Preferred media">
-            <Segmented value={draft.media_type} onChange={(v) => set("media_type", v)}
-              options={[{ value: "video", label: "Video clip" }, { value: "image", label: "Image" }]} />
-          </Field>
+          {!(animated && drawn) && (
+            <>
+              <Field label="Search keywords" hint="Comma separated; used to find stock media.">
+                <Input value={draft.keywords} disabled={locked} onChange={(e) => set("keywords", e.target.value)} />
+              </Field>
+              <Field label="Preferred media">
+                <Segmented value={draft.media_type} onChange={(v) => set("media_type", v)}
+                  options={[{ value: "video", label: "Video clip" }, { value: "image", label: "Image" }]} />
+              </Field>
+            </>
+          )}
           <Field label="Visual description" className="md:col-span-2">
             <Textarea rows={2} value={draft.visual_description} disabled={locked} onChange={(e) => set("visual_description", e.target.value)} />
           </Field>
-          <Field label="Camera motion" hint="Applied to images (Ken Burns effect).">
-            <Select value={draft.motion} disabled={locked} onChange={(e) => set("motion", e.target.value)}>
-              {options?.motions.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </Select>
-          </Field>
+          {!(animated && drawn) && (
+            <Field label="Camera motion" hint={animated ? "Used while this scene shows stock media instead of a drawn place." : "Applied to images (Ken Burns effect)."}>
+              <Select value={draft.motion} disabled={locked} onChange={(e) => set("motion", e.target.value)}>
+                {options?.motions.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </Select>
+            </Field>
+          )}
           <Field label="Transition into this scene">
             <div className="flex gap-2">
               <Select aria-label="Transition" value={draft.transition} disabled={locked} onChange={(e) => set("transition", e.target.value)} className="flex-1">
@@ -284,7 +326,8 @@ function SceneEditor({ scene, project, onSelect }: { scene: Scene; project: Proj
           <Checkbox checked={regen.rewrite_narration} onChange={(v) => setRegen({ ...regen, rewrite_narration: v })}
             label="Rewrite the narration" description="The AI writes a new version of this scene's text, keeping the same length." />
           <Checkbox checked={regen.new_media} onChange={(v) => setRegen({ ...regen, new_media: v })}
-            label="Find new media" description="Searches again, excluding media already used." />
+            label={animated ? "Re-direct the animation" : "Find new media"}
+            description={animated ? "The AI picks characters, place, camera and effects for this scene again." : "Searches again, excluding media already used."} />
           <Checkbox checked={regen.rerender} onChange={(v) => setRegen({ ...regen, rerender: v })}
             label="Re-render the video afterwards" description="Only this scene's clip is rebuilt; the rest is reused." />
         </div>
@@ -311,7 +354,8 @@ export default function ScenesPage() {
   const { data: timeline } = useAsync(() => api.timeline(project.id), [project.id, sceneKey, project.updated_at]);
   const selectedId = params.get("scene") && project.scenes.some((s) => s.id === params.get("scene")) ? params.get("scene")! : project.scenes[0]?.id;
   const selected = project.scenes.find((s) => s.id === selectedId);
-  const reviewCount = useMemo(() => project.scenes.filter((s) => s.media_needs_review || !s.media).length, [project.scenes]);
+  const animated = project.video_mode === "animated";
+  const reviewCount = useMemo(() => project.scenes.filter((s) => s.media_needs_review || (!animated && !s.media)).length, [project.scenes, animated]);
   const locked = isActive(liveJob);
 
   const select = (id: string | undefined) => id && router.replace(`/projects/${project.id}/scenes?scene=${id}`, { scroll: false });
@@ -348,7 +392,9 @@ export default function ScenesPage() {
       </div>
       {reviewCount > 0 && (
         <Alert tone="warning">
-          {reviewCount} scene{reviewCount > 1 ? "s use" : " uses"} a text card because no relevant media was found. You can still render, or choose media for {reviewCount > 1 ? "them" : "it"}.
+          {animated
+            ? `${reviewCount} scene${reviewCount > 1 ? "s show" : " shows"} stock media or a text card because its place could not be drawn. Redraw the place on the Characters & Places page, or choose media yourself.`
+            : `${reviewCount} scene${reviewCount > 1 ? "s use" : " uses"} a text card because no relevant media was found. You can still render, or choose media for ${reviewCount > 1 ? "them" : "it"}.`}
         </Alert>
       )}
       <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">

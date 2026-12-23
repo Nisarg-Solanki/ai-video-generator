@@ -1,0 +1,12 @@
+# Optional: the local image model for Animated mode (SDXL-Lightning).
+# Install:  .venv/bin/pip install -r backend/requirements-animation.txt
+# Then:     .venv/bin/python scripts/install_animation.py   (downloads about 7 GB of model weights)
+# Without these packages, Animated mode still works: scenes use stock pictures, animated with effects.
+torch>=2.5
+diffusers>=0.31
+transformers>=4.46
+accelerate>=1.0
+safetensors>=0.4
+huggingface_hub>=0.26
+# Apple Vision person cut-outs (macOS only; elsewhere a colour-key cut-out is used)
+pyobjc-framework-Vision>=10; sys_platform == "darwin"

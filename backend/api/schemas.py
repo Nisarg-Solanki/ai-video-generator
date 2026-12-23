@@ -5,7 +5,76 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from backend.services.animation.presets import (ACTIONS, ART_STYLES, CAMERAS, EFFECTS, INTENSITY, MAX_EFFECTS,
+                                                MAX_ON_SCREEN, MOODS, SHOTS, TIMES)
 from backend.services.renderer.styles import MOTIONS, STYLES, TRANSITIONS
+
+
+class AnimationSettingsIn(BaseModel):
+    art_style: str = "painterly"
+    intensity: str = "balanced"
+
+    @field_validator("art_style")
+    @classmethod
+    def _art(cls, v: str) -> str:
+        if v not in ART_STYLES:
+            raise ValueError(f"art_style must be one of {', '.join(ART_STYLES)}")
+        return v
+
+    @field_validator("intensity")
+    @classmethod
+    def _int(cls, v: str) -> str:
+        if v not in INTENSITY:
+            raise ValueError(f"intensity must be one of {', '.join(INTENSITY)}")
+        return v
+
+
+class CharacterOnScreen(BaseModel):
+    id: str
+    action: str = "idle"
+
+    @field_validator("action")
+    @classmethod
+    def _act(cls, v: str) -> str:
+        if v not in ACTIONS:
+            raise ValueError("unknown action")
+        return v
+
+
+class DirectionIn(BaseModel):
+    """A scene's animation direction as edited on the Scenes page."""
+    characters: list[CharacterOnScreen] = Field(default_factory=list, max_length=MAX_ON_SCREEN)
+    place: str = ""
+    time: str = "day"
+    mood: str = "calm"
+    effects: list[str] = Field(default_factory=list, max_length=MAX_EFFECTS)
+    camera: str = "push_in"
+    shot: str = "wide"
+
+    @model_validator(mode="after")
+    def _check(self) -> "DirectionIn":
+        for name, value, allowed in (("time", self.time, TIMES), ("mood", self.mood, MOODS),
+                                     ("camera", self.camera, CAMERAS), ("shot", self.shot, SHOTS)):
+            if value not in allowed:
+                raise ValueError(f"unknown {name} '{value}'")
+        bad = [e for e in self.effects if e not in EFFECTS]
+        if bad:
+            raise ValueError(f"unknown effect '{bad[0]}'")
+        ids = [c.id for c in self.characters]
+        if len(ids) != len(set(ids)):
+            raise ValueError("a character can only appear once per scene")
+        return self
+
+
+class ArtUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    look: Optional[str] = Field(None, min_length=3, max_length=600)
+
+
+class CharacterCreate(BaseModel):
+    kind: Literal["character", "place"] = "character"
+    name: str = Field(min_length=1, max_length=120)
+    look: str = Field(min_length=3, max_length=600)
 
 
 class CaptionStyleIn(BaseModel):
@@ -42,6 +111,8 @@ class ProjectCreate(BaseModel):
     auto_render: bool = False
     resolution: Optional[Literal[480, 720, 1080]] = None
     fps: Optional[Literal[24, 25, 30]] = None
+    video_mode: Literal["traditional", "animated"] = "traditional"
+    animation: AnimationSettingsIn = AnimationSettingsIn()
     start: bool = True
 
     @field_validator("style")
@@ -81,6 +152,8 @@ class ProjectUpdate(BaseModel):
     include_outro: Optional[bool] = None
     resolution: Optional[Literal[480, 720, 1080]] = None
     fps: Optional[Literal[24, 25, 30]] = None
+    video_mode: Optional[Literal["traditional", "animated"]] = None
+    animation: Optional[AnimationSettingsIn] = None
 
     @field_validator("style")
     @classmethod
@@ -112,6 +185,7 @@ class SceneUpdate(BaseModel):
     transition_duration: Optional[float] = Field(None, ge=0.2, le=1.5)
     motion: Optional[str] = None
     duration_override: Optional[float] = Field(None, ge=0, le=60)
+    animation: Optional[DirectionIn] = None
 
     @field_validator("transition")
     @classmethod

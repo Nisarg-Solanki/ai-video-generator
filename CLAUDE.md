@@ -1,11 +1,11 @@
 # CLAUDE.md
 
-A local AI video generator: a topic or a script becomes a narrated video with stock media, voice-over, captions and music, without paid APIs or the cloud. It uses FastAPI, SQLite and a separate worker process for jobs, Next.js 16 for the UI, Ollama for the LLM, Piper for voice and FFmpeg for rendering.
+A local AI video generator: a topic or a script becomes a narrated video with voice-over, captions and music, without paid APIs or the cloud. Two video types: **stock footage**, and **animated** (characters and places drawn by a local SDXL-Lightning model, composited as a 2.5D motion comic). It uses FastAPI, SQLite and a separate worker process for jobs, Next.js 16 for the UI, Ollama for the LLM, Piper for voice and FFmpeg for rendering.
 
 ## Read first
 
-- **[HANDOFF.md](HANDOFF.md):** current status. Development moved from a Mac to a Windows PC on 2026-12-20. Covers Windows setup, the known Windows issues (§5) and open decisions (§7).
-- **[docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md):** the proposed upgrade (Animated Storytelling, Story Series, more scenes, transitions). **Not approved yet.**
+- **[HANDOFF.md](HANDOFF.md):** current status. Development moved from a Mac to a Windows PC on 2026-12-20, and resumed on the Mac (local branch `mac`) on 2026-12-22. Covers the remaining work (§0.2), Windows setup, the known Windows issues (§5) and open decisions (§7).
+- **[docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md):** the upgrade plan. **Animated mode is approved and built** (§17.1, branch `mac`). Story Series, more scenes, transitions and 7–8 minute videos are **not approved yet** (long videos come later).
 - **[docs/PLAN.md](docs/PLAN.md):** v1 design decisions and the defaults chosen.
 
 ## On a new machine or in a new session: start here
@@ -26,12 +26,20 @@ A local AI video generator: a topic or a script becomes a narrated video with st
 
 ## Working rules
 
-1. **Approval gate.** Do not implement anything from `docs/UPGRADE_PLAN.md` until the user explicitly approves the plan. That covers code, package installs, model downloads, and schema or config changes. Windows fixes from HANDOFF.md §5 are fine when the user asks for them.
+1. **Approval gate.** Animated mode was approved on 2026-12-22. Do not implement the rest of `docs/UPGRADE_PLAN.md` (Story Series, density, transitions, long videos) until the user explicitly approves it. That covers code, package installs, model downloads, and schema or config changes. Windows fixes from HANDOFF.md §5 are fine when the user asks for them.
 2. **Defaults over questions.** When something is ambiguous, pick a sensible default, record it in the relevant doc marked 🔶, and keep going. List the flagged defaults in your summary. Ask only when a wrong guess would be expensive to undo.
 3. **Keep existing generation working.** The existing unit and end-to-end tests must pass after every change.
 4. **Never commit** `.env`, `data/`, `storage/`, `models/` or logs. `data/app.db` holds the API keys saved on the Settings page.
 5. **Before any large download** (models, Blender, PyTorch), state its size and licence and get an OK.
-6. **The user handles git.** Don't commit, push, or change branches or remotes unless asked. The user also uses the VS Code Source Control UI, so check `git status` before assuming what is committed.
+6. **The user handles git.** Claude may only create a local branch, and commit when the user asks. Never push, delete or update anything in git. That rules out:
+   - push, in any form;
+   - deleting branches, tags, commits or stashes;
+   - renaming branches;
+   - changing remotes;
+   - fetch or pull that updates refs;
+   - reset, rebase, merge and amend.
+
+   Read-only commands (status, log, diff, branch listing) are fine. The user also uses the VS Code Source Control UI, so check `git status -sb` and `git branch` before assuming what is checked out or committed.
 
 ## Commands
 
@@ -39,6 +47,8 @@ A local AI video generator: a topic or a script becomes a narrated video with st
 
 ```bash
 ./scripts/setup.sh                       # one-time: FFmpeg, Ollama + model, venv, npm, voices, music
+./scripts/setup.sh --animation           # optional: PyTorch + SDXL-Lightning + depth model (~7 GB)
+.venv/bin/python scripts/install_animation.py --check   # what animated mode has installed
 ./start.sh                               # Ollama, API :8000, worker, UI :3000 (--dev for hot reload)
 ./stop.sh
 .venv/bin/python -m pytest backend/tests/unit
@@ -68,18 +78,22 @@ UI (Next.js) ──REST + SSE──▶ API (FastAPI) ──enqueue──▶ gene
 ```
 backend/
   main.py               FastAPI app; serves storage/ at /files
-  api/                  routes_projects|scenes|jobs|system, schemas.py (request bodies),
+  api/                  routes_projects|scenes|art|jobs|system, schemas.py (request bodies),
                         serializers.py (ORM → JSON), deps.py (get_project, start_edit, …)
   models/entities.py    Project, Scene, MediaAsset, AudioAsset, GenerationJob, RenderedVideo,
-                        ProviderConfig, AppSetting
+                        ProviderConfig, AppSetting, ArtAsset (animated: a character or place)
   database/session.py   engine, init_db, _add_missing_columns (lightweight migration)
-  providers/            llm/ media/ tts/ subtitles/ render/: base.py interfaces plus mocks;
-                        registry.py builds them from runtime config
+  providers/            llm/ media/ tts/ subtitles/ render/ image/: base.py interfaces plus mocks;
+                        registry.py builds them from runtime config. image/sdxl.py runs
+                        image/sdxl_runner.py in a child process (frees its ~7 GB when done)
   services/pipeline/    orchestrator.py (job type → weighted stages), steps.py (idempotent steps)
   services/             script/ scenes/ media/ voice/ subtitles/ music/ renderer/ jobs/ settings_service.py
+  services/animation/   presets (enums), director (LLM cast + per-scene direction, rule fallback),
+                        service (draw art, cut-outs, backgrounds), spec (direction → keyframes),
+                        compositor + motion + effects (NumPy/OpenCV frames → FFmpeg), depth, cutout
   workers/worker.py     polling, run_job(), retries with backoff, resume, sleep prevention
   utils/                errors.py, ffmpeg.py (run/probe/verify), text.py, http.py
-frontend/app/           create/, projects/[id]/{script,scenes,voice,progress,preview}, settings/
+frontend/app/           create/, projects/[id]/{script,art,scenes,voice,progress,preview}, settings/
 scripts/                setup.sh, install_voices.py, generate_music.py
 ```
 
@@ -92,9 +106,12 @@ scripts/                setup.sh, install_voices.py, generate_music.py
 | `regenerate_scene` | Re-plans one scene |
 | `scene_media` | Finds new media for one scene |
 | `voice` | Voice-over and captions for every scene |
+| `art` | Animated mode: draws pending characters and places, or redraws one |
+
+In animated projects, the `media` stage is replaced by `direct` (cast and direct scenes) and `art` (draw, cut out, set backgrounds); see `animated_plan()` in `orchestrator.py`. A stock stand-in for a place that could not be drawn is marked by a `media_note` starting with `FALLBACK_NOTE`, so it is replaced once the place is drawn, while media the user picked is kept.
 
 **Rendering:**
-1. Each scene clip is cached under a hash of everything that affects its pixels.
+1. Each scene clip is cached under a hash of everything that affects its pixels. Animated scenes are first composited to `work/animated.mp4` by `services/animation/compositor.py`, then go through the same `render_clip` as stock footage.
 2. Intro and outro cards are added.
 3. The audio is mixed in NumPy, with the music ducked under the narration.
 4. A single FFmpeg graph joins the clips with xfade and encodes the video.
@@ -146,7 +163,7 @@ scripts/                setup.sh, install_voices.py, generate_music.py
 - **Hindi is not fully supported yet:**
   - `utils/text.py` `words()` miscounts Devanagari (its `\w` doesn't match vowel signs).
   - Speech-rate calibration always uses English text.
-  - Pillow lacks libraqm, so burned-in Devanagari is not shaped.
+  - Burned-in Devanagari is shaped only when Pillow finds libraqm. It is installed on the Mac (2026-12-22); Windows does not have it yet.
 
   See UPGRADE_PLAN.md §2, items 12–14.
 - **File paths in the database are absolute,** so never copy `data/app.db` between machines.

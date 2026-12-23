@@ -44,6 +44,7 @@ export function ProjectCard({ project }: { project: ProjectSummary }) {
           </div>
         )}
         <div className="absolute left-2 top-2 flex gap-1">
+          {project.video_mode === "animated" && <Badge tone="brand" className="bg-black/60 backdrop-blur">Animated</Badge>}
           <Badge className="bg-black/60 backdrop-blur">{project.aspect_ratio}</Badge>
           <Badge className="bg-black/60 backdrop-blur">{project.duration_target === 120 ? "2 min" : "1 min"}</Badge>
         </div>
@@ -101,12 +102,22 @@ const STAGES: Record<string, { key: string; label: string }[]> = {
     { key: "render", label: "Render video" },
   ],
   scene_media: [{ key: "media", label: "Find new media" }],
+  art: [{ key: "art", label: "Draw characters & places" }],
 };
 
-export function jobStages(job: Job) {
+/** Animated videos direct and draw instead of searching stock media (see animated_plan in orchestrator.py). */
+const ANIMATED_MEDIA: Record<string, { key: string; label: string }[]> = {
+  prepare: [{ key: "direct", label: "Cast & direct scenes" }, { key: "art", label: "Draw characters & places" }],
+  full: [{ key: "direct", label: "Cast & direct scenes" }, { key: "art", label: "Draw characters & places" }],
+  render: [{ key: "art", label: "Check art" }],
+  regenerate_scene: [{ key: "art", label: "Re-direct & draw" }],
+};
+
+export function jobStages(job: Job, animated = false) {
   let type = job.job_type;
   if (type === "prepare" && job.stage_log.some((e) => ["voice", "render"].includes(e.stage))) type = "full";
-  const plan = STAGES[type] ?? [];
+  let plan = STAGES[type] ?? [];
+  if (animated && ANIMATED_MEDIA[type]) plan = plan.flatMap((s) => (s.key === "media" ? ANIMATED_MEDIA[type] : [s]));
   const seen = new Set(job.stage_log.map((e) => e.stage));
   return plan.filter((s) => s.key !== "fit" || seen.has("fit") || type === "full").map((s) => {
     const entries = job.stage_log.filter((e) => e.stage === s.key);
@@ -118,8 +129,8 @@ export function jobStages(job: Job) {
   });
 }
 
-export function StageList({ job }: { job: Job }) {
-  const stages = jobStages(job);
+export function StageList({ job, animated = false }: { job: Job; animated?: boolean }) {
+  const stages = jobStages(job, animated);
   return (
     <ol className="space-y-2.5">
       {stages.map((s) => (

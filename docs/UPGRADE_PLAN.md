@@ -1,6 +1,8 @@
 # Upgrade plan: Animated Storytelling, Story Series, more scenes and smoother transitions
 
-**Status: proposal, waiting for your approval.** Nothing is implemented yet. I have not changed source code, installed packages, downloaded models, touched the database or edited any configuration. This document is the only new file.
+**Status (2026-12-22): Animated mode is approved and built** on the local branch `mac`. It follows §3 in a smaller form. The rest of this plan (Story Series, more scenes, smoother transitions, longer videos) is still a proposal. Your answers to §17 and what was built are in [§17.1](#171-answers-and-what-was-built-2026-12-22).
+
+*Original status (2026-12-19): proposal, waiting for your approval. Nothing was implemented at that point.*
 
 Written on 2026-12-19, after reading the backend, frontend, tests and docs, and checking this Mac. File paths are relative to `ai-video-generator/`.
 
@@ -1171,3 +1173,33 @@ Each phase can be used on its own when it is done.
    - Painterly cinematic visual style
 
 Your approval of this plan starts Phase 0 only. I will report the measured numbers before writing any product code, and I'll ask before any download not listed above.
+
+### 17.1 Answers and what was built (2026-12-22)
+
+**Your answers:**
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Commercial use? | **No, personal use only.** `qwen2.5:3b` stays the default. |
+| 2 | Local image generation | **SDXL-Lightning** (4-step UNet, fp16-fix VAE). PyTorch and diffusers installed; about 7 GB of models in `models/sdxl`. |
+| 3 | Blender | **Skipped for now.** It was only for optional hero shots; it can be added later. |
+| 4 | Phase 0 downloads | **Approved and installed:** OpenCV, Apple Vision (pyobjc), Depth Anything V2 Small (ONNX), libraqm. **Not downloaded:** `qwen2.5:7b` and `llama3.2:3b`, so the Hindi comparison is not done. |
+| 5 | Defaults | **Painterly cinematic** confirmed. **7–8 minute videos: later, not now.** The Story Series defaults (5-minute parts, recaps, 30-minute cap) wait until then. |
+
+**Phase 0 numbers (M4, 16 GB):**
+
+| Step | Time |
+|---|---|
+| SDXL-Lightning model load (cold) | 99 s |
+| One 832×1216 character | 37 s |
+| One 1344×768 place | 27 s |
+| Apple Vision cut-out | 1.2 s |
+| Depth Anything V2 Small (CPU, ONNX) | 0.8 s |
+| Compositor, 720p frame | about 26 ms (an 8 s scene in 4.7 s) |
+
+**What was built (Animated mode only), and how it differs from §3:**
+- A per-video **cast** (up to 3 characters, 2–8 places) and a per-scene **direction** (characters with one action each, place, time, mood, up to 3 effects, camera, shot), written by the LLM with enum-checked JSON and a rule-based fallback.
+- **Art drawn once per video** in a separate process; Ollama is unloaded first. Characters are cut out with Apple Vision, or a colour key elsewhere.
+- A **NumPy/OpenCV compositor** (`backend/services/animation/`): depth-parallax background, characters with 16 actions, 14 effects, a grade per mood and time of day, and cuts at sentence boundaries. Its output goes through the existing captions, transitions and assembly.
+- **Not built:** limb rigs and lip sync, Blender, the Story Series, the density and transition changes from the other sections, and anything for long videos.
+- Code map, tests and limits: [HANDOFF.md §0](../HANDOFF.md#0-continuing-on-the-mac-branch-mac) and the README's *Animated videos* section.

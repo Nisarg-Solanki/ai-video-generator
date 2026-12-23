@@ -43,12 +43,47 @@ def update_scene(scene_id: str, body: SceneUpdate, db: Session = Depends(get_db)
         values["keywords"] = [k.strip().lower() for k in values["keywords"] if k.strip()][:6]
     if "duration_override" in values and not values["duration_override"]:
         values["duration_override"] = None
+    if "animation" in values:
+        values["animation"] = _checked_direction(scene, values["animation"])
     for k, v in values.items():
         setattr(scene, k, v)
     scene.planner = "manual" if scene.planner == "heuristic" else scene.planner
     scene.clip_hash = None
+    if "animation" in values and scene.project.is_animated:
+        from backend.services.animation import service as anim
+        anim.show_place(db, scene.project, scene)  # a new place shows at once when it is drawn
     db.flush()
     return scene_dict(scene, _position(scene))
+
+
+@router.post("/scenes/{scene_id}/media/place")
+def use_drawn_place(scene_id: str, db: Session = Depends(get_db)):
+    """Animated mode: go back to the scene's drawn place after picking other media."""
+    from backend.services.animation import service as anim
+
+    scene = get_scene(db, scene_id)
+    project = scene.project
+    start_edit(db, project.id)
+    if not project.is_animated:
+        raise AppError("Only animated videos have drawn places")
+    if not anim.show_place(db, project, scene, force=True):
+        raise AppError("This scene's place is not drawn yet. Draw it on the Characters & Places page.")
+    db.flush()
+    return scene_dict(scene, _position(scene))
+
+
+def _checked_direction(scene: Scene, direction: dict | None) -> dict | None:
+    if direction is None:
+        return None
+    project = scene.project
+    chars = {a.key for a in project.art_assets if a.kind == "character"}
+    places = {a.key for a in project.art_assets if a.kind == "place"}
+    unknown = [c["id"] for c in direction["characters"] if c["id"] not in chars]
+    if unknown:
+        raise AppError(f"Unknown character '{unknown[0]}'. Add it on the Characters page first.")
+    if direction["place"] and direction["place"] not in places:
+        raise AppError(f"Unknown place '{direction['place']}'. Add it on the Characters page first.")
+    return {**direction, "source": "manual"}
 
 
 @router.post("/projects/{project_id}/scenes", status_code=201)

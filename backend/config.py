@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     x264_crf: int = 21
     ffmpeg_threads: int = 4  # cap so rendering never saturates every core
 
+    # Animated mode: local image generation (models from scripts/install_animation.py)
+    image_provider: str = "sdxl_lightning"  # sdxl_lightning | mock | none
+    image_device: str = "auto"  # auto | mps | cpu
+
     # Worker
     worker_concurrency: int = 1
     worker_poll_interval: float = 1.0

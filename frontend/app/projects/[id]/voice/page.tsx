@@ -9,7 +9,7 @@ import { Alert, Button, Card, Checkbox, Field, Input, Modal, PageLoader, Segment
 import { groupVoices, VoicePreviewButton } from "@/components/voice-bits";
 import { api, formatDuration } from "@/lib/api";
 import { useOptions } from "@/lib/hooks";
-import type { AspectRatio, CaptionStyle, MusicTrack, Options, Project } from "@/lib/types";
+import type { AspectRatio, CaptionStyle, MusicTrack, Options, Project, VideoMode } from "@/lib/types";
 
 type Draft = {
   language: string;
@@ -27,6 +27,9 @@ type Draft = {
   aspect_ratio: AspectRatio;
   resolution: number;
   fps: number;
+  video_mode: VideoMode;
+  art_style: string;
+  intensity: string;
 };
 
 function toDraft(p: Project, defaults: CaptionStyle): Draft {
@@ -46,6 +49,9 @@ function toDraft(p: Project, defaults: CaptionStyle): Draft {
     aspect_ratio: p.aspect_ratio,
     resolution: p.render_settings.resolution ?? 0,
     fps: p.render_settings.fps ?? 0,
+    video_mode: p.video_mode ?? "traditional",
+    art_style: p.animation?.art_style ?? "painterly",
+    intensity: p.animation?.intensity ?? "balanced",
   };
 }
 
@@ -136,6 +142,12 @@ function VoiceSettings({ project, options }: { project: Project; options: Option
       toast("Choose a voice for the selected language", "error");
       return;
     }
+    if (draft.video_mode !== original.video_mode) {
+      const msg = draft.video_mode === "animated"
+        ? "Switch to Animated? Automatically picked stock footage is removed (your own uploads stay). Characters and places are drawn on the next render, which takes a few minutes."
+        : "Switch back to stock footage? The drawn characters, places and scene directions are deleted. Stock footage is searched on the next render.";
+      if (!window.confirm(msg)) return;
+    }
     setBusy("save");
     try {
       const body: Record<string, unknown> = {};
@@ -144,6 +156,11 @@ function VoiceSettings({ project, options }: { project: Project; options: Option
       }
       if ("resolution" in body) body.resolution = draft.resolution || null;
       if ("fps" in body) body.fps = draft.fps || null;
+      delete body.art_style;
+      delete body.intensity;
+      if (draft.video_mode === "animated" && (draft.art_style !== original.art_style || draft.intensity !== original.intensity)) {
+        body.animation = { art_style: draft.art_style, intensity: draft.intensity };
+      }
       setProject(await api.updateProject(project.id, body));
       toast("Saved. Changes apply on the next render.");
     } catch (e) {
@@ -272,7 +289,25 @@ function VoiceSettings({ project, options }: { project: Project; options: Option
 
         <Card title="Look & output">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Visual style">
+            <Field label="Video type" className="sm:col-span-2"
+              hint={draft.video_mode === "animated" ? "Drawn characters and places, moved with camera, parallax and effects." : "Stock photos and clips with slow camera moves."}>
+              <Segmented value={draft.video_mode} onChange={(v) => !locked && set("video_mode", v)}
+                options={[{ value: "traditional", label: "Stock footage" }, { value: "animated", label: "Animated" }]} />
+            </Field>
+            {draft.video_mode === "animated" && (
+              <>
+                <Field label="Art style" hint={draft.art_style !== original.art_style && project.art.length ? "Characters and places are redrawn in the new style on the next render." : undefined}>
+                  <Select value={draft.art_style} disabled={locked} onChange={(e) => set("art_style", e.target.value)}>
+                    {options.animation.art_styles.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Motion">
+                  <Segmented value={draft.intensity} onChange={(v) => !locked && set("intensity", v)}
+                    options={options.animation.intensities.map((i) => ({ value: i.id, label: i.label }))} />
+                </Field>
+              </>
+            )}
+            <Field label={draft.video_mode === "animated" ? "Colour & caption style" : "Visual style"}>
               <Select value={draft.style} disabled={locked} onChange={(e) => set("style", e.target.value)}>
                 {options.styles.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </Select>

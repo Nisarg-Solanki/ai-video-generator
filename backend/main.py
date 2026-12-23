@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api import routes_jobs, routes_projects, routes_scenes, routes_system
+from backend.api import routes_art, routes_jobs, routes_projects, routes_scenes, routes_system
 from backend.config import get_settings
 from backend.database.session import init_db
 from backend.utils.errors import AppError
@@ -57,7 +57,8 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=422, content={"detail": "; ".join(msgs) or "Invalid request",
                                                       "errors": jsonable_errors(exc)})
 
-    for router in (routes_system.router, routes_projects.router, routes_scenes.router, routes_jobs.router):
+    for router in (routes_system.router, routes_projects.router, routes_scenes.router, routes_jobs.router,
+                   routes_art.router):
         app.include_router(router)
     # Generated media (images, clips, audio, exports). The database lives outside this folder.
     app.mount("/files", StaticFiles(directory=settings.storage_dir), name="files")

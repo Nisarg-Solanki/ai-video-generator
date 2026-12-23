@@ -8,6 +8,7 @@ import threading
 from typing import Any
 
 from backend.config import get_settings
+from backend.providers.image.base import ImageGenProvider
 from backend.providers.llm.base import LLMProvider
 from backend.providers.media.base import MediaProvider
 from backend.providers.render.base import RenderProvider
@@ -118,6 +119,20 @@ class ProviderRegistry:
             if FasterWhisperSubtitleProvider.installed():
                 return FasterWhisperSubtitleProvider(self.config.whisper_model, get_settings().models_dir / "whisper")
         return ScriptSubtitleProvider()
+
+    # ---------------------------------------------------------------- images (Animated mode)
+    def image(self) -> ImageGenProvider | None:
+        """The image generator, or None when image generation is switched off."""
+        if "image" in _overrides:
+            return _overrides["image"]
+        name = self.config.image_provider
+        if name == "sdxl_lightning":
+            from backend.providers.image.sdxl import SDXLLightningProvider
+            return SDXLLightningProvider(get_settings().models_dir / "sdxl", self.config.image_device)
+        if name == "mock":
+            from backend.providers.image.mock import MockImageProvider
+            return MockImageProvider()
+        return None
 
     # ---------------------------------------------------------------- render
     def renderer(self) -> RenderProvider:

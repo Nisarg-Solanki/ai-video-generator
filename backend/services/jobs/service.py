@@ -16,9 +16,10 @@ from backend.utils.errors import ConflictError, JobCancelled, NotFoundError
 
 log = logging.getLogger(__name__)
 ACTIVE = ("pending", "processing")
-JOB_TYPES = {"prepare", "render", "full", "regenerate_scene", "scene_media", "voice"}
+JOB_TYPES = {"prepare", "render", "full", "regenerate_scene", "scene_media", "voice", "art"}
 JOB_LABELS = {"prepare": "Script & scenes", "render": "Render video", "full": "Generate video",
-              "regenerate_scene": "Regenerate scene", "scene_media": "Find new media", "voice": "Voice-over"}
+              "regenerate_scene": "Regenerate scene", "scene_media": "Find new media", "voice": "Voice-over",
+              "art": "Draw characters & places"}
 
 
 class WorkerShutdown(Exception):

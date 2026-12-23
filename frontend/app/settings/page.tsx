@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { useToast } from "@/components/toast";
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, PageLoader, Select, Toggle } from "@/components/ui";
 import { api } from "@/lib/api";
-import { useAsync } from "@/lib/hooks";
+import { useAsync, useHealth } from "@/lib/hooks";
 import type { SettingsValues, Voice } from "@/lib/types";
 
 type TestResult = { ok: boolean; message: string };
@@ -117,6 +117,7 @@ function SettingsForm({ initial, paths, env, reload }: {
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const voices = useAsync(() => api.voices(), []);
+  const { health } = useHealth(30000);
   const [pron, setPron] = useState<[string, string][]>(() => Object.entries((initial.pronunciations as Record<string, string>) ?? {}));
 
   const v = <T extends string | number | boolean>(k: string) => values[k] as T;
@@ -248,6 +249,39 @@ function SettingsForm({ initial, paths, env, reload }: {
               </Field>
               <div className="flex items-end"><TestButton provider="openai_compatible" label="Test endpoint" /></div>
             </>
+          )}
+        </div>
+      </Card>
+
+      <Card title="Animated mode" subtitle="Characters and places are drawn once per video by a local image model, then animated with camera moves, parallax and effects.">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Image model">
+            <Select value={v<string>("image_provider")} onChange={(e) => set("image_provider", e.target.value)}>
+              <option value="sdxl_lightning">SDXL-Lightning (local, 4 steps)</option>
+              <option value="none">Off (animated videos use stock pictures)</option>
+              <option value="mock">Test pictures (testing only)</option>
+            </Select>
+          </Field>
+          <Field label="Runs on" hint="Auto uses the Apple GPU (MPS) when available. CPU takes minutes per picture.">
+            <Select value={v<string>("image_device")} disabled={v<string>("image_provider") !== "sdxl_lightning"} onChange={(e) => set("image_device", e.target.value)}>
+              <option value="auto">Auto</option>
+              <option value="mps">Apple GPU (MPS)</option>
+              <option value="cpu">CPU</option>
+            </Select>
+          </Field>
+          {health && (
+            <div className="space-y-1.5 md:col-span-2">
+              {([["Image model", health.animation.image], ["Depth (parallax)", health.animation.depth], ["Cut-outs", health.animation.cutout]] as const).map(([label, h]) => (
+                <div key={label} className="flex items-start gap-2 text-xs">
+                  {h.ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" /> : <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                  <span className="text-zinc-400">{label}:</span>
+                  <span className="min-w-0 text-zinc-200">{h.message}</span>
+                </div>
+              ))}
+              {!health.animation.image.ok && v<string>("image_provider") === "sdxl_lightning" && (
+                <p className="pt-1 text-xs text-zinc-500">Install with <code className="rounded bg-zinc-800 px-1">./scripts/setup.sh --animation</code> (about 7 GB, one time).</p>
+              )}
+            </div>
           )}
         </div>
       </Card>

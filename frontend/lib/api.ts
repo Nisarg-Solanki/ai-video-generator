@@ -1,4 +1,5 @@
 import type {
+  ArtAsset,
   Health,
   Job,
   MediaAsset,
@@ -117,6 +118,21 @@ export const api = {
   autoMedia: (sceneId: string) => request<JobResponse>("POST", `/api/scenes/${sceneId}/media/auto`),
   mediaHistory: (sceneId: string) => request<MediaAsset[]>("GET", `/api/scenes/${sceneId}/media/history`),
   useMedia: (sceneId: string, assetId: string) => request<Scene>("POST", `/api/scenes/${sceneId}/media/use/${assetId}`),
+  usePlace: (sceneId: string) => request<Scene>("POST", `/api/scenes/${sceneId}/media/place`),
+
+  // Animated mode: characters and places
+  addArt: (projectId: string, body: { kind: "character" | "place"; name: string; look: string }) =>
+    request<ArtAsset>("POST", `/api/projects/${projectId}/art`, body),
+  updateArt: (assetId: string, body: { name?: string; look?: string }) => request<ArtAsset>("PATCH", `/api/art/${assetId}`, body),
+  deleteArt: (assetId: string) => request<void>("DELETE", `/api/art/${assetId}`),
+  redrawArt: (assetId: string) => request<JobResponse>("POST", `/api/art/${assetId}/redraw`),
+  drawArt: (projectId: string) => request<JobResponse>("POST", `/api/projects/${projectId}/art/draw`),
+  recast: (projectId: string) => request<JobResponse>("POST", `/api/projects/${projectId}/art/recast`),
+  uploadArt: (assetId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<Project>("POST", `/api/art/${assetId}/upload`, form, true);
+  },
 
   getJob: (id: string) => request<Job>("GET", `/api/jobs/${id}`),
   cancelJob: (id: string) => request<Job>("POST", `/api/jobs/${id}/cancel`),

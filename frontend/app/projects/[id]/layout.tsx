@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowLeft, Clapperboard, FileText, Film, Gauge, Mic2 } from "lucide-react";
+import { ArrowLeft, Clapperboard, FileText, Film, Gauge, Mic2, Palette } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -22,6 +22,7 @@ function newestJob(...jobs: (Job | null | undefined)[]): Job | null {
 
 const TABS = [
   { href: "script", label: "Script", icon: FileText },
+  { href: "art", label: "Characters & Places", icon: Palette, animatedOnly: true },
   { href: "scenes", label: "Scenes", icon: Clapperboard },
   { href: "voice", label: "Voice & Audio", icon: Mic2 },
   { href: "progress", label: "Progress", icon: Gauge },
@@ -125,6 +126,7 @@ export default function ProjectLayout({ children }: { children: ReactNode }) {
               <StatusBadge status={project.status} />
               <span>{project.aspect_ratio}</span>·<span>{project.duration_target === 120 ? "2 min" : "1 min"}</span>·
               <span className="capitalize">{project.style}</span>·<span>{project.scenes.length} scenes</span>
+              {project.video_mode === "animated" && <>·<span className="text-brand-300">Animated</span></>}
             </div>
           </div>
           {running && job && current !== "progress" && (
@@ -139,7 +141,7 @@ export default function ProjectLayout({ children }: { children: ReactNode }) {
           )}
         </div>
         <nav className="mt-5 flex gap-1 overflow-x-auto border-b border-zinc-800">
-          {TABS.map((t) => {
+          {TABS.filter((t) => !t.animatedOnly || project.video_mode === "animated").map((t) => {
             const active = current === t.href;
             return (
               <Link key={t.href} href={`/projects/${id}/${t.href}`}

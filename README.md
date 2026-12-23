@@ -2,8 +2,11 @@
 
 Turn a topic into a finished, narrated 1- or 2-minute video, **entirely on your own computer**. You need no GPU, no paid APIs and no cloud.
 
+There are two video types:
+- **Stock footage:** stock clips and images, with slow camera moves and transitions.
+- **Animated:** characters and places drawn by a local image model (SDXL-Lightning), animated as a 2.5D motion comic. It has camera moves with depth parallax, characters that walk, leap or talk, weather and light effects, and a colour grade per mood. See [Animated videos](#animated-videos).
+
 Each video has:
-- stock footage and images, with motion and transitions
 - neural voice-over
 - word-timed captions, plus an `.srt` file
 - background music that ducks under the narration
@@ -11,9 +14,10 @@ Each video has:
 
 Before rendering you can review and edit every scene. You can regenerate one scene and re-render only that scene.
 
-> **Project status (2026-12-20).** Version 1 below is complete and was built and tested on macOS.
-> - **Planned upgrade:** Animated Storytelling, Story Series and denser scene planning. It is written up in [docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md) and waiting for approval; none of it is implemented.
-> - **New PC:** development continues on a Windows PC. Start with [HANDOFF.md](HANDOFF.md).
+> **Project status (2026-12-22).** Version 1 is complete and was built and tested on macOS.
+> - **Animated mode** is built on the local branch `mac` (not merged yet).
+> - **Still planned:** Story Series, denser scene planning and 7–8 minute videos. They are written up in [docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md).
+> - **Two machines:** development happens on both this Mac and a Windows PC. Start with [HANDOFF.md](HANDOFF.md).
 
 ![Scene editor](docs/screenshots/scenes.png)
 
@@ -23,6 +27,7 @@ Before rendering you can review and edit every scene. You can regenerate one sce
 | **Styles** | Cinematic, Vibrant, Minimal, Documentary, Dark & Dramatic |
 | **Script** | Local LLM through [Ollama](https://ollama.com) (default `qwen2.5:3b`), or any OpenAI-compatible endpoint |
 | **Voice** | [Piper](https://github.com/OHF-Voice/piper1-gpl) neural TTS, offline on CPU, many languages. macOS system voices as a fallback. |
+| **Animated art** | [SDXL-Lightning](https://huggingface.co/ByteDance/SDXL-Lightning) (4 steps) on the Apple GPU, with Apple Vision cut-outs and [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) for parallax. Optional, about 7 GB. |
 | **Media** | [Pixabay](https://pixabay.com/api/docs/) (free key, images and videos), [Pexels](https://www.pexels.com/api/) (optional free key), [Openverse](https://openverse.org) (no key, openly licensed images). You can also upload your own. |
 | **Captions** | Timed from the script (exact text). Optional [faster-whisper](https://github.com/SYSTRAN/faster-whisper) INT8 word alignment. |
 | **Rendering** | FFmpeg on the local machine |
@@ -32,12 +37,13 @@ Before rendering you can review and edit every scene. You can regenerate one sce
 Requirements:
 - macOS 13 or later on Apple Silicon or Intel
 - 8 GB RAM (16 GB recommended)
-- about 6 GB of free disk space
+- about 6 GB of free disk space, or about 14 GB with Animated mode
 - [Homebrew](https://brew.sh)
 
 ```bash
-./scripts/setup.sh     # one time: FFmpeg, Ollama + model (~2 GB), Python venv, UI deps, voices, music
-./start.sh             # starts Ollama, the API, the job worker and the web UI
+./scripts/setup.sh               # one time: FFmpeg, Ollama + model (~2 GB), Python venv, UI deps, voices, music
+./scripts/setup.sh --animation   # optional: also the image model for Animated mode (~7 GB, PyTorch included)
+./start.sh                       # starts Ollama, the API, the job worker and the web UI
 ```
 
 Open the **Studio** URL that `start.sh` prints (normally http://localhost:3000).
@@ -54,6 +60,25 @@ Open the **Studio** URL that `start.sh` prints (normally http://localhost:3000).
 To stop everything, run `./stop.sh`. A job interrupted by a stop resumes on the next `./start.sh`.
 
 `./start.sh --dev` runs the UI with hot reload, for development.
+
+## Animated videos
+
+Choose **Animated** under *Video type* when you create a video, or switch an existing video under **Voice & Audio → Look & output**. The art style (🔶 *Painterly cinematic* by default) and the amount of motion are set in the same places.
+
+**What happens:**
+1. **Cast.** The language model casts up to 3 characters and 2–8 places for the story, each with a short description of how it looks.
+2. **Direct.** For every scene it picks who is on screen and what they do, plus the place, time of day, mood, up to 3 effects, the camera move and the shot size. Rules then check the answer against the narration: the characters it names are the ones on screen, and actions, weather and time of day must fit the text. Missing answers are filled in the same way.
+3. **Draw.** SDXL-Lightning draws each character and place **once per video**, so they look the same in every scene. Characters are cut out with Apple Vision; elsewhere a colour key is used. The image model runs in its own process and frees its memory when done. Only the characters and places that scenes use are drawn: 6 pictures in each real 1-minute test, mostly 16–30 s each on an M4, after a model load of up to 2 minutes.
+4. **Animate.** Each scene is composited frame by frame. The place gets depth parallax from Depth Anything, characters stand on the ground with shadows and act out their action, and effects and the colour grade go on top. Longer scenes cut to a second camera move at a sentence break.
+5. Captions, headlines, music, transitions and the checks are the same as for stock-footage videos.
+
+**Time on an M4 (16 GB), measured:** a 1-minute 16:9 animated story took 5.5 and 8 minutes from topic to MP4 in two runs. Drawing the art takes most of that (3–5.5 min, including the model load); rendering takes under a minute. Re-renders reuse the art and unchanged scene clips.
+
+**Editing:**
+- **Characters & Places tab:** change how a character or place looks (it is redrawn by the next job), draw a new take with a different seed, upload your own picture (characters are cut out automatically), add or remove characters and places, or ask the AI to re-cast.
+- **Scenes tab:** the *Animation* card sets the characters on screen and their actions, the place, time of day, mood, effects, camera and shot. *Use other media* puts your own picture or a stock clip in a scene; *Use drawn place* goes back.
+
+**When the image model is missing or fails,** nothing is faked. The art is marked *failed* with the reason, the scene uses stock media and is flagged *needs review*, and once the place is drawn later the stock is replaced automatically.
 
 ## Windows
 
@@ -147,7 +172,11 @@ The end-to-end tests generate:
 - a vertical 9:16 video
 - a landscape 16:9 video from a user script
 
-They also cover scene editing with a single-scene re-render, downloads, and resuming an interrupted job. For each video they check:
+They also cover:
+- an animated 1-minute video (mock image model, real compositor and FFmpeg), checking that every scene is drawn and moving
+- scene editing with a single-scene re-render, downloads, and resuming an interrupted job
+
+For each video they check:
 - duration (±15%) and resolution
 - the AAC audio and H.264 streams
 - burned-in and embedded subtitles, and the `.srt`
@@ -166,12 +195,14 @@ They also cover scene editing with a single-scene re-render, downloads, and resu
 ## Known limitations
 
 - **Script quality is limited by a 3B model on CPU.** Facts can be wrong, so review the script before publishing. For better writing, use a larger model, such as `ollama pull qwen2.5:7b`, which is 2–3× slower. You can also point the app at any OpenAI-compatible endpoint.
-- **🔶 Model license.** `qwen2.5:3b` is under the *Qwen Research License*, which allows **non-commercial use only**. For commercial videos, switch the model in Settings. Options include `qwen2.5:7b` or `qwen2.5:1.5b` (Apache 2.0) and `llama3.2:3b` (Llama 3.2 Community License).
+- **Model license.** `qwen2.5:3b` is under the *Qwen Research License*, which allows **non-commercial use only**. This project is for personal use, so it is fine here (decided 2026-12-22). For commercial videos, switch the model in Settings. Options include `qwen2.5:7b` or `qwen2.5:1.5b` (Apache 2.0) and `llama3.2:3b` (Llama 3.2 Community License).
+- **Animated mode is a motion comic, not full animation.** Characters are flat cut-outs that slide, bob, lean, leap and turn; limbs do not move and lips do not sync. Drawn characters can vary slightly between takes; *New take* or your own picture fixes a bad one. SDXL-Lightning art is under the CreativeML OpenRAIL++-M licence, which forbids some uses (see its model card).
+- **Video length.** 1 or 2 minutes. 7–8 minute videos are planned for later.
 - **Word targets are approximate.** Small models miss them. The app corrects this by asking for a rewrite, then expanding short paragraphs or trimming the last sentences of overlong ones, and finally adjusting the pace. Videos usually land within ±10% of 1 or 2 minutes. A note appears when they don't.
 - **Stock media relevance is keyword-based** (tags and titles), not visual. It is usually right, but check each scene. Footage is generic stock, so specific people, places or events are rarely available.
 - **Media licenses travel with the video.** CC BY and CC BY-SA images (from Openverse) need attribution. Each render comes with a credits file to publish alongside it. CC BY-SA additionally requires sharing the video under the same license. Pixabay and Pexels media need no attribution.
 - **Openverse without a key allows about 10 searches a day.** It is a fallback only. Use the free Pixabay key.
-- **Complex scripts in burned-in captions.** Hindi, Arabic and Thai are not shaped correctly, because Pillow is built without libraqm. Narration and `.srt` files are fine.
+- **Complex scripts in burned-in captions.** Hindi, Arabic and Thai are shaped only when Pillow finds libraqm. `setup.sh` installs it with Homebrew on macOS. On Windows it is not set up yet. Narration and `.srt` files are fine either way.
 - **Voices.** Piper has voices for about 40 languages, and quality varies by voice. Each voice's license is in its model card on Hugging Face (`rhasspy/piper-voices`).
 - **Music.** The library contains only the five tracks generated locally (CC0), plus anything you upload with a stated license. No music is fetched from the internet.
 - **No timeline editor.** Edits are per scene: narration, media, text, motion, transition and minimum length. There is no free-form trimming.
@@ -181,6 +212,7 @@ They also cover scene editing with a single-scene re-render, downloads, and resu
 
 - Visual relevance scoring of candidate media with a small CLIP model on the CPU
 - Openverse authenticated access (free registration, much higher limits)
-- More caption styles, and complex-script shaping (libraqm)
+- 7–8 minute videos (chapters, longer scripts, more scenes)
+- More caption styles
 - Background music from openly licensed libraries, with license metadata
 - Batch generation and project templates

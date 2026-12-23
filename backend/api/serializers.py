@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Any
 
 from backend.config import get_settings
-from backend.models.entities import AudioAsset, GenerationJob, MediaAsset, Project, RenderedVideo, Scene
+from backend.models.entities import (ArtAsset, AudioAsset, GenerationJob, MediaAsset, Project, RenderedVideo,
+                                     Scene)
+from backend.services.animation.presets import normalize_settings
 from backend.services.jobs.service import ACTIVE, JOB_LABELS
 
 
@@ -48,6 +50,15 @@ def audio_dict(a: AudioAsset | None) -> dict[str, Any] | None:
             "speech_rate": a.speech_rate, "provider": a.provider, "segments": a.segments}
 
 
+def art_dict(a: ArtAsset) -> dict[str, Any]:
+    return {
+        "id": a.id, "kind": a.kind, "key": a.key, "name": a.name, "look": a.look, "status": a.status,
+        "source": a.source, "error": a.error, "seed": a.seed, "width": a.width, "height": a.height,
+        "image_url": file_url(a.image_path), "cutout_url": file_url(a.cutout_path), "cutout_method": a.cutout_method,
+        "seconds": a.seconds, "prompt": a.prompt, "updated_at": iso(a.updated_at),
+    }
+
+
 def scene_dict(s: Scene, position: int | None = None) -> dict[str, Any]:
     return {
         "id": s.id, "project_id": s.project_id, "index": s.index, "number": (position + 1) if position is not None else s.index + 1,
@@ -58,6 +69,7 @@ def scene_dict(s: Scene, position: int | None = None) -> dict[str, Any]:
         "clip_duration": s.clip_duration, "planner": s.planner, "status": s.status, "error": s.error,
         "media_needs_review": s.media_needs_review, "media_note": s.media_note,
         "media": media_dict(s.media_asset), "audio": audio_dict(s.audio_asset), "caption_cues": s.caption_cues,
+        "animation": s.animation,
         "clip_url": file_url(s.clip_path) if s.clip_hash else None, "updated_at": iso(s.updated_at),
     }
 
@@ -110,6 +122,7 @@ def project_summary(p: Project) -> dict[str, Any]:
         "id": p.id, "title": p.title, "topic": p.topic, "status": p.status, "error": p.error,
         "aspect_ratio": p.aspect_ratio, "duration_target": p.duration_target, "style": p.style,
         "language": p.language, "scene_count": len(p.scenes), "thumbnail_url": thumb,
+        "video_mode": p.video_mode or "traditional",
         "latest_render": render_dict(latest) if latest else None, "job": job_dict(_active_or_latest_job(p)),
         "created_at": iso(p.created_at), "updated_at": iso(p.updated_at),
     }
@@ -129,6 +142,8 @@ def project_detail(p: Project) -> dict[str, Any]:
         "jobs": [job_dict(j) for j in sorted(p.jobs, key=lambda j: j.created_at, reverse=True)[:10]],
         "edited_at": iso(p.edited_at),
         "render_stale": _render_stale(p),
+        "animation": normalize_settings(p.animation),
+        "art": [art_dict(a) for a in p.art_assets],
     })
     return data
 

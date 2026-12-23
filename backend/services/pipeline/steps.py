@@ -212,6 +212,35 @@ def ensure_media(session: Session, project: Project, registry: ProviderRegistry,
         add_warning(project, "No stock media provider is available. Add a free Pixabay API key in Settings.")
 
 
+# --------------------------------------------------------------------------- animated mode
+
+def direct_scenes(session: Session, project: Project, registry: ProviderRegistry, progress: Progress = _noop,
+                  force: bool = False, only: Scene | None = None) -> None:
+    from backend.services.animation import service as anim
+    anim.direct_scenes(session, project, registry, progress, force=force, only=only)
+
+
+def ensure_art(session: Session, project: Project, registry: ProviderRegistry, progress: Progress = _noop,
+               check: Callable[[], None] | None = None, redraw_asset_id: str | None = None) -> None:
+    """Directions for every scene, art for every character and place in use, a background per scene."""
+    from backend.models.entities import ArtAsset
+    from backend.services.animation import service as anim
+
+    if not project.art_assets or any(not s.animation for s in project.scenes):
+        anim.direct_scenes(session, project, registry, lambda f, m: progress(0.08 * f, m))
+    only = None
+    if redraw_asset_id:
+        asset = session.get(ArtAsset, redraw_asset_id)
+        if asset is None or asset.project_id != project.id:
+            from backend.utils.errors import NotFoundError
+            raise NotFoundError("That character or place no longer exists")
+        anim.redraw(asset)
+        only = [asset]
+    anim.draw_art(session, project, registry, lambda f, m: progress(0.08 + 0.84 * f, m), check, assets=only)
+    anim.assign_backgrounds(session, project, registry, lambda f, m: progress(0.92 + 0.08 * f, m))
+    session.flush()
+
+
 def apply_candidate(session: Session, project: Project, scene: Scene, candidate: MediaCandidate,
                     registry: ProviderRegistry) -> MediaAsset:
     _, download = media_services(registry, project)

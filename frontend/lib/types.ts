@@ -95,8 +95,61 @@ export interface Scene {
   media: MediaAsset | null;
   audio: AudioAsset | null;
   caption_cues: CaptionCue[];
+  /** Animated mode: who is on screen doing what, where, mood, effects and camera */
+  animation: Direction | null;
   clip_url: string | null;
   updated_at: string;
+}
+
+export type VideoMode = "traditional" | "animated";
+
+export interface Direction {
+  characters: { id: string; action: string }[];
+  place: string;
+  time: string;
+  mood: string;
+  effects: string[];
+  camera: string;
+  shot: string;
+  source?: "llm" | "heuristic" | "manual";
+}
+
+export interface AnimationSettings {
+  art_style: string;
+  intensity: string;
+}
+
+export interface ArtAsset {
+  id: string;
+  kind: "character" | "place";
+  key: string;
+  name: string;
+  look: string;
+  status: "pending" | "ready" | "failed";
+  source: "generated" | "upload";
+  error: string | null;
+  seed: number;
+  width: number;
+  height: number;
+  image_url: string | null;
+  cutout_url: string | null;
+  cutout_method: string | null;
+  seconds: number | null;
+  prompt: string;
+  updated_at: string;
+}
+
+export interface AnimationOptions {
+  art_styles: { id: string; label: string; description: string }[];
+  actions: { id: string; label: string }[];
+  effects: { id: string; label: string }[];
+  cameras: { id: string; label: string }[];
+  shots: { id: string; label: string }[];
+  moods: { id: string; label: string }[];
+  times: { id: string; label: string }[];
+  intensities: { id: string; label: string }[];
+  default_art_style: string;
+  default_intensity: string;
 }
 
 export interface TimelineEntry {
@@ -157,6 +210,7 @@ export interface ProjectSummary {
   language: string;
   scene_count: number;
   thumbnail_url: string | null;
+  video_mode: VideoMode;
   latest_render: Render | null;
   job: Job | null;
   created_at: string;
@@ -197,6 +251,9 @@ export interface Project extends ProjectSummary {
   edited_at: string | null;
   /** the latest render predates an edit */
   render_stale: boolean;
+  animation: AnimationSettings;
+  /** Animated mode: characters and places drawn for this video */
+  art: ArtAsset[];
   scenes: Scene[];
   renders: Render[];
   jobs: Job[];
@@ -235,6 +292,7 @@ export interface Options {
   caption_defaults: CaptionStyle;
   resolutions: number[];
   default_voice: string;
+  animation: AnimationOptions;
 }
 
 export interface HealthItem {
@@ -252,6 +310,7 @@ export interface Health {
   subtitles: HealthItem;
   worker: HealthItem & { count: number };
   disk: { free_gb: number; ok: boolean };
+  animation: { ok: boolean; message: string; image: HealthItem; depth: HealthItem; cutout: HealthItem };
 }
 
 export interface MediaCandidate {

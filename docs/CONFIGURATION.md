@@ -46,6 +46,21 @@ Pronunciation fixes (for example `AI` → `A.I.`) are edited in Settings → Pro
 | `SUBTITLE_PROVIDER` | `script` | `script` times captions from the narration text and the per-sentence audio. It is instant and the text is always exact. `faster_whisper` aligns each word to the audio; first install it with `.venv/bin/pip install -r backend/requirements-optional.txt`. |
 | `WHISPER_MODEL` | `base` | `tiny`, `base` or `small` (INT8 on the CPU). The model downloads on first use. |
 
+## Animated mode
+
+| Variable | Default | Notes |
+|---|---|---|
+| `IMAGE_PROVIDER` | 🔶 `sdxl_lightning` | `sdxl_lightning` draws characters and places locally. `none` switches image generation off: animated videos then use stock pictures, flagged for review. `mock` draws simple test shapes (tests only). Also on Settings → Animated mode. |
+| `IMAGE_DEVICE` | `auto` | `auto` uses the Apple GPU (MPS) when PyTorch sees it, otherwise the CPU. `mps` or `cpu` forces one. On the CPU a picture takes minutes. |
+
+The image model and depth model are not part of the core setup. Install them with `./scripts/setup.sh --animation`, which runs `pip install -r backend/requirements-animation.txt` and `scripts/install_animation.py` (about 7 GB in `models/sdxl` and `models/depth`). `scripts/install_animation.py --check` shows what is installed.
+
+Per video, these are chosen on the Create page or under Voice & Audio → Look & output:
+- **Art style:** 🔶 Painterly cinematic (default), Storybook watercolour, Anime, 3D cartoon look or Flat illustration. Changing it redraws the generated art on the next job; pictures you uploaded stay.
+- **Motion:** Subtle, 🔶 Balanced (default) or Lively. It scales camera moves, character actions and effects.
+
+Without the depth model, parallax uses a simple top-to-bottom depth gradient. Without Apple Vision (any non-Mac machine), characters are cut out with a colour key against their plain background.
+
 ## Rendering
 
 | Variable | Default | Notes |

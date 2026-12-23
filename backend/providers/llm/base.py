@@ -27,6 +27,9 @@ class LLMProvider(ABC):
     def health(self) -> ProviderHealth:
         ...
 
+    def release(self) -> None:
+        """Free the model's memory if the provider holds it locally (called before image generation)."""
+
 
 def parse_json_loose(text: str) -> dict[str, Any]:
     """Parse JSON from model output, tolerating code fences and leading/trailing prose."""

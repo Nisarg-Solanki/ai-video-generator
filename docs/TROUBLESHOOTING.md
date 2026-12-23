@@ -59,9 +59,25 @@ The dashboard's **System status** panel and **Settings → Test** buttons check 
 
 **A word is pronounced wrongly.** Add it in Settings → Pronunciation, for example `GIF` → `jif`.
 
-**Hindi, Arabic or other complex-script captions look wrong.** The bundled Pillow build cannot shape complex scripts (it lacks libraqm). The narration is correct and the `.srt` file is correct; only burned-in captions are affected. Turn off **Burn captions** for those languages and upload the `.srt` with the video.
+**Hindi, Arabic or other complex-script captions look wrong.** Pillow shapes complex scripts only when it finds libraqm. On macOS, `brew install libraqm` (which `setup.sh` does), then restart the app. Check with `.venv/bin/python -c "from PIL import features; print(features.check('raqm'))"`. The narration and the `.srt` file are correct either way. If shaping is still wrong, turn off **Burn captions** for those languages and upload the `.srt` with the video.
 
 **faster-whisper is not used.** Install it with `.venv/bin/pip install -r backend/requirements-optional.txt`, then select it in Settings → Subtitles. Without it, script-based timing is used.
+
+## Animated mode
+
+**"The image model is not ready".** Run `./scripts/setup.sh --animation`, or check what is missing with `.venv/bin/python scripts/install_animation.py --check`. Until it is installed, animated videos use stock pictures for their places, and those scenes are flagged for review.
+
+**The model download stopped.** Run `.venv/bin/python scripts/install_animation.py` again; it resumes. It downloads over plain HTTPS because the Hugging Face Xet CDN failed part-way through on a flaky connection.
+
+**Drawing is slow.** The first picture of a job waits about 2 minutes while the model loads; after that a picture takes about 15–30 s on an M4 GPU. Settings → Animated mode shows whether the GPU (MPS) or the CPU is used. On the CPU it takes minutes per picture.
+
+**The Mac runs out of memory while drawing.** The image model needs about 7 GB. The app unloads the language model from Ollama before drawing and runs the image model in its own process, which frees its memory when done. Close other large apps, and keep `WORKER_CONCURRENCY=1`.
+
+**A character looks wrong or is cut out badly.** On the Characters & Places tab, edit the look and save (it is redrawn by the next job), click **New take** for a different version of the same look, or **Use my picture**. A PNG with transparency is used as it is; other pictures are cut out automatically.
+
+**A scene shows stock media instead of its drawn place.** Its place could not be drawn; the scene note says why. Draw it on the Characters & Places tab, and the stock is replaced. If you picked other media yourself, click **Use drawn place** on the Scenes tab to go back.
+
+**Effects or camera are not what you wanted.** Change them in the scene's *Animation* card on the Scenes tab, or use *Regenerate scene → Re-direct the animation*.
 
 ## Rendering
 
@@ -77,6 +93,6 @@ The dashboard's **System status** panel and **Settings → Test** buttons check 
 
 ```bash
 ./stop.sh
-rm -rf data/ storage/projects/ storage/cache/   # deletes every project; keeps voices and music
+rm -rf data/ storage/projects/ storage/cache/   # deletes every project; keeps voices, music and models
 ./start.sh
 ```

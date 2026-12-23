@@ -57,6 +57,21 @@ class MockLLMProvider(LLMProvider):
                 "narration": f"Here is a fresh look at {topic}. {_FACTS[3]}",
                 **{k: v for k, v in self._scene(1, topic).items() if k != "scene_number"},
             }
+        if title == "AnimationCast":
+            return {"characters": [{"name": "Pip the Guide", "look": "a small round orange robot with big blue eyes"}],
+                    "places": [{"name": "Sunny Meadow", "look": "a green meadow with hills under a blue sky"},
+                               {"name": "Old Library", "look": "a cosy wooden library with tall shelves and lamps"}]}
+        if title == "SceneDirections":
+            items = schema["properties"]["scenes"]["items"]["properties"]
+            n = schema["properties"]["scenes"]["minItems"]
+            places = items["place"]["enum"]
+            chars = items.get("characters", {}).get("items", {}).get("properties", {}).get("id", {}).get("enum", [])
+            cams = ["push_in", "pan_left", "dolly_parallax", "pull_out"]
+            return {"scenes": [{
+                "characters": [{"id": chars[0], "action": ["talk", "leap", "walk_across", "bow"][i % 4]}] if chars else [],
+                "place": places[i % len(places)], "time": ["day", "dusk", "night", "dawn"][i % 4],
+                "mood": ["calm", "joyful", "mysterious", "epic"][i % 4], "effects": [["dust"], ["petals"], ["stars", "fog"], []][i % 4],
+                "camera": cams[i % len(cams)], "shot": ["wide", "medium"][i % 2]} for i in range(n)]}
         return {}
 
     @staticmethod

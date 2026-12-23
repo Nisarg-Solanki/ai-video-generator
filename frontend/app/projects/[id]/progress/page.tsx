@@ -176,7 +176,7 @@ export default function ProgressPage() {
 
       <div className="space-y-6">
         <Card title="Steps">
-          <StageList job={job} />
+          <StageList job={job} animated={project.video_mode === "animated"} />
         </Card>
         {project.jobs.length > 1 && (
           <Card title="History">

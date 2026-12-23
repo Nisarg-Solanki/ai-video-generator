@@ -31,8 +31,9 @@ def list_projects(db: Session = Depends(get_db)):
 
 @router.post("/projects", status_code=201)
 def create_project(body: ProjectCreate, db: Session = Depends(get_db)):
-    data = body.model_dump(exclude={"start", "caption_style", "resolution", "fps", "title"})
+    data = body.model_dump(exclude={"start", "caption_style", "resolution", "fps", "title", "animation"})
     project = Project(**data)
+    project.animation = body.animation.model_dump() if body.video_mode == "animated" else None
     project.title = body.title.strip() or (body.topic.strip()[:80] if body.topic.strip() else "Untitled video")
     project.caption_style = body.caption_style.model_dump()
     project.render_settings = {k: v for k, v in {"resolution": body.resolution, "fps": body.fps}.items() if v}
@@ -74,10 +75,41 @@ def update_project(project_id: str, body: ProjectUpdate, db: Session = Depends(g
     if "call_to_action" in values and values["call_to_action"] is not None:
         values["call_to_action"] = values["call_to_action"].strip()
         project.script = {**(project.script or {}), "call_to_action": values["call_to_action"]}
+    _apply_animation_changes(project, values.pop("video_mode", None), values.pop("animation", None))
     for k, v in values.items():
         setattr(project, k, v)
     db.flush()
     return project_detail(project)
+
+
+def _apply_animation_changes(project: Project, mode: str | None, settings: dict | None) -> None:
+    """Switching mode or art style invalidates the right things, and nothing more."""
+    from backend.services.animation import service as anim
+    from backend.services.animation.presets import normalize_settings
+
+    if mode is not None and mode != (project.video_mode or "traditional"):
+        project.video_mode = mode
+        if mode == "traditional":
+            anim.clear_animation(project)
+        else:
+            # automatic stock picks make way for drawn places; your own uploads stay
+            for s in project.scenes:
+                if s.media_asset is not None and s.media_asset.provider not in ("upload",):
+                    s.media_asset_id, s.media_asset = None, None
+                s.clip_hash = None
+        if mode == "animated" and settings is None and not project.animation:
+            settings = normalize_settings(None)
+    if settings is not None:
+        old = normalize_settings(project.animation)
+        new = normalize_settings(settings)
+        project.animation = new
+        if new["art_style"] != old["art_style"]:
+            for a in project.art_assets:
+                if a.source == "generated":
+                    a.status = "pending"  # redrawn in the new style by the next job
+        if new != old:
+            for s in project.scenes:
+                s.clip_hash = None
 
 
 @router.delete("/projects/{project_id}", status_code=204)

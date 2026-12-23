@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowRight, Bot, CheckCircle2, Cpu, Film, HardDrive, Image as ImageIcon, Mic, PlusCircle, Sparkles, Workflow, XCircle } from "lucide-react";
+import { ArrowRight, Bot, CheckCircle2, Cpu, Film, HardDrive, Image as ImageIcon, Mic, Palette, PlusCircle, Sparkles, Workflow, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { isActive, ProjectCard } from "@/components/project-bits";
@@ -106,6 +106,8 @@ export default function Dashboard() {
               <StatusTile icon={<Film className="h-4 w-4" />} label="Renderer" ok={health.renderer.ok} message={health.renderer.message} />
               <StatusTile icon={<Workflow className="h-4 w-4" />} label="Job worker" ok={health.worker.ok} message={health.worker.message} />
               <StatusTile icon={<HardDrive className="h-4 w-4" />} label="Disk" ok={health.disk.ok} message={`${health.disk.free_gb} GB free`} />
+              <StatusTile icon={<Palette className="h-4 w-4" />} label="Animated mode" ok={health.animation.ok} warn
+                message={health.animation.ok ? health.animation.image.message : health.animation.message} />
             </div>
           )}
         </Card>

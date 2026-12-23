@@ -48,7 +48,8 @@ def generate(client: TestClient, **body) -> dict:
     return detail
 
 
-def validate_video(detail: dict, *, size: tuple[int, int], target: int, tolerance: float = 0.15) -> dict:
+def validate_video(detail: dict, *, size: tuple[int, int], target: int, tolerance: float = 0.15,
+                   check_order: bool = True) -> dict:
     render = detail["renders"][0]
     path = Path(_render_path(detail["id"]))
     info = probe(path)
@@ -65,6 +66,10 @@ def validate_video(detail: dict, *, size: tuple[int, int], target: int, toleranc
     assert verify_integrity(path) == []
     srt = Path(_render_attr(detail["id"], "srt_path")).read_text()
     assert srt.startswith("1\n00:00:0") and srt.count("-->") >= len(detail["scenes"])
+    kinds = [t["kind"] for t in render["timeline"]]
+    assert kinds[0] == "intro" and kinds[-1] == "outro"
+    if not check_order:
+        return info.__dict__
     # scene order: the centre of each scene's frame matches that scene's own media colour
     with session_scope() as s:
         scenes = {sc.id: sc for sc in s.get(Project, detail["id"]).scenes}
@@ -76,8 +81,6 @@ def validate_video(detail: dict, *, size: tuple[int, int], target: int, toleranc
         seen = sample_frame_rgb(path, mid)[12:20, 12:20].reshape(-1, 3).mean(axis=0)
         nearest = min(expected, key=lambda sid: float(np.linalg.norm(expected[sid] - seen)))
         assert nearest == t["scene_id"], f"scene {t['scene_number']} out of order"
-    kinds = [t["kind"] for t in render["timeline"]]
-    assert kinds[0] == "intro" and kinds[-1] == "outro"
     return info.__dict__
 
 
@@ -112,6 +115,33 @@ def test_vertical_short(client, music_track):
     detail = generate(client, topic="three facts about octopuses", duration_target=60, aspect_ratio="9:16",
                       style="vibrant", voice_id="mock-voice", music_track=music_track)
     validate_video(detail, size=(720, 1280), target=60)
+
+
+def test_animated_one_minute_landscape(client):
+    """Animated mode end to end: cast, direct, draw (mock image model), composite and render for real."""
+    from backend.providers import registry as reg
+    from backend.providers.image.mock import MockImageProvider
+
+    reg.set_overrides(image=MockImageProvider())
+    detail = generate(client, topic="a young fox who dreams of flying", duration_target=60, aspect_ratio="16:9",
+                      voice_id="mock-voice", music_track="none", video_mode="animated",
+                      animation={"art_style": "painterly", "intensity": "balanced"})
+    info = validate_video(detail, size=(1280, 720), target=60, check_order=False)
+    assert detail["video_mode"] == "animated"
+    assert all(a["status"] == "ready" for a in detail["art"])
+    assert any(a["kind"] == "character" and a["cutout_url"] for a in detail["art"])
+    for s in detail["scenes"]:
+        assert s["media"]["provider"] == "ai_art" and not s["media_needs_review"], s["media_note"]
+        assert s["animation"] and s["animation"]["place"]
+    # every scene moves: its first and last moments differ clearly (a frozen scene scores about 0)
+    path = Path(_render_path(detail["id"]))
+    for t in [t for t in detail["renders"][0]["timeline"] if t["kind"] == "scene"]:
+        a = t["start"] + t["transition_duration"] + 0.2
+        b = t["end"] - 0.6
+        frames = [sample_frame_rgb(path, x, size=64).astype(float) for x in (a, b)]
+        diff = np.abs(frames[0] - frames[1]).mean()
+        assert diff > 1.5, f"scene {t['scene_number']} looks static ({diff:.2f} between {a:.1f}s and {b:.1f}s)"
+    assert info["duration"] > 50
 
 
 def test_landscape_from_user_script(client):

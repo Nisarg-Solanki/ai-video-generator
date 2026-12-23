@@ -17,6 +17,7 @@ from backend.api.schemas import SettingsUpdate, VoiceInstallIn, VoicePreviewIn
 from backend.api.serializers import file_url
 from backend.config import ROOT_DIR, get_settings
 from backend.database.session import get_db
+from backend.services.animation.presets import options as animation_options
 from backend.providers.llm.base import ProviderHealth
 from backend.services.jobs.service import live_workers
 from backend.services.music.service import AUDIO_EXT, MusicLibrary
@@ -74,9 +75,28 @@ def health(fresh: bool = False, db: Session = Depends(get_db)):
                    "message": f"{len(workers)} worker(s) running" if workers else
                    "Worker is not running — jobs will wait. Start it with ./start.sh"},
         "disk": {"free_gb": round(disk.free / 1e9, 1), "ok": disk.free > 2e9},
+        "animation": _animation_health(registry),
     }
     _health_cache["health"] = (time.time(), data)
     return data
+
+
+def _animation_health(registry) -> dict:
+    """What Animated mode can use on this machine."""
+    from backend.services.animation import cutout, depth
+
+    provider = registry.image()
+    image = _h(provider.health()) if provider is not None else {
+        "ok": False, "message": "Image generation is switched off in Settings", "details": {}}
+    has_depth = depth.available()
+    vision = cutout.vision_available()
+    return {
+        "ok": image["ok"], "image": image,
+        "depth": {"ok": has_depth, "message": "Depth Anything V2 Small installed" if has_depth else
+                  "Depth model missing: parallax uses a simple gradient. Run scripts/install_animation.py --depth"},
+        "cutout": {"ok": True, "message": "Apple Vision" if vision else "Colour-key cut-outs (Apple Vision unavailable)"},
+        "message": image["message"] if not image["ok"] else "Animated mode is ready",
+    }
 
 
 @router.get("/options")
@@ -99,6 +119,7 @@ def options(db: Session = Depends(get_db)):
         "caption_defaults": DEFAULT_CAPTION_STYLE,
         "resolutions": RESOLUTIONS,
         "default_voice": registry.config.default_voice,
+        "animation": animation_options(),
     }
 
 

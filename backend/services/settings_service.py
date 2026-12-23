@@ -33,7 +33,8 @@ PROVIDER_ENABLED: dict[str, tuple[str, str]] = {
     "openverse_enabled": ("media", "openverse"),
 }
 APP_KEYS = {"llm_provider", "tts_provider", "default_voice", "subtitle_provider", "render_resolution",
-            "render_fps", "video_encoder", "x264_preset", "x264_crf", "media_provider_order", "pronunciations"}
+            "render_fps", "video_encoder", "x264_preset", "x264_crf", "media_provider_order", "pronunciations",
+            "image_provider", "image_device"}
 
 
 @dataclass
@@ -63,6 +64,8 @@ class RuntimeConfig:
     llm_timeout_seconds: int = 300
     max_download_mb: int = 120
     media_min_relevance: float = 0.2
+    image_provider: str = "sdxl_lightning"
+    image_device: str = "auto"
 
     def to_dict(self, mask_secrets: bool = True) -> dict[str, Any]:
         data = asdict(self)
@@ -96,6 +99,7 @@ def _env_defaults() -> dict[str, Any]:
         "x264_preset": s.x264_preset, "x264_crf": s.x264_crf, "pronunciations": dict(DEFAULT_PRONUNCIATIONS),
         "llm_timeout_seconds": s.llm_timeout_seconds, "max_download_mb": s.max_download_mb,
         "media_min_relevance": s.media_min_relevance,
+        "image_provider": s.image_provider, "image_device": s.image_device,
     }
 
 

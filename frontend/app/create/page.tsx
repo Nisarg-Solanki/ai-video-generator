@@ -1,15 +1,15 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronDown, FileText, Lightbulb, Sparkles, Wand2 } from "lucide-react";
+import { Clapperboard, ChevronDown, Film, FileText, Lightbulb, Sparkles, Wand2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { useToast } from "@/components/toast";
 import { groupVoices, VoicePreviewButton } from "@/components/voice-bits";
 import { Alert, Button, Card, Field, Input, PageHeader, PageLoader, Segmented, Select, Textarea, Toggle } from "@/components/ui";
 import { api, ApiError, wordCount } from "@/lib/api";
-import { useOptions } from "@/lib/hooks";
-import type { AspectRatio } from "@/lib/types";
+import { useHealth, useOptions } from "@/lib/hooks";
+import type { AspectRatio, VideoMode } from "@/lib/types";
 
 function ChoiceCard({ selected, onClick, children, className }: { selected: boolean; onClick: () => void; children: ReactNode; className?: string }) {
   return (
@@ -42,6 +42,10 @@ function CreateForm() {
   const params = useSearchParams();
   const toast = useToast();
   const options = useOptions();
+  const { health } = useHealth(60000);
+  const [videoMode, setVideoMode] = useState<VideoMode>(() => (params.get("mode") === "animated" ? "animated" : "traditional"));
+  const [chosenArtStyle, setArtStyle] = useState("");
+  const [intensity, setIntensity] = useState("balanced");
   const [mode, setMode] = useState<"topic" | "script">("topic");
   const [topic, setTopic] = useState(() => params.get("topic") ?? "");
   const [title, setTitle] = useState("");
@@ -72,6 +76,8 @@ function CreateForm() {
     ? chosenVoice
     : (allVoices.find((v) => v.id === options?.default_voice) ?? voices.piper[0] ?? voices.system[0])?.id ?? "";
 
+  const artStyle = chosenArtStyle || options?.animation.default_art_style || "painterly";
+  const animated = videoMode === "animated";
   const scriptWords = wordCount(script);
   const canSubmit = (mode === "topic" ? topic.trim().length > 2 : scriptWords >= 15) && !!voiceId;
 
@@ -98,6 +104,8 @@ function CreateForm() {
         caption_style: { mode: captionMode, position: captionPos },
         call_to_action: cta,
         auto_render: !review,
+        video_mode: videoMode,
+        animation: { art_style: artStyle, intensity },
         start: true,
       });
       toast("Project created — generation started");
@@ -152,6 +160,43 @@ function CreateForm() {
           </Card>
 
           <Card title="2 · Format">
+            <Field label="Video type" className="mb-6">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <ChoiceCard selected={!animated} onClick={() => setVideoMode("traditional")}>
+                  <div className="flex items-center gap-2 text-sm font-medium text-white"><Film className="h-4 w-4" />Stock footage</div>
+                  <div className="mt-0.5 text-xs leading-snug text-zinc-400">Real photos and video clips from free stock libraries, with camera moves.</div>
+                </ChoiceCard>
+                <ChoiceCard selected={animated} onClick={() => setVideoMode("animated")}>
+                  <div className="flex items-center gap-2 text-sm font-medium text-white"><Clapperboard className="h-4 w-4" />Animated</div>
+                  <div className="mt-0.5 text-xs leading-snug text-zinc-400">Characters and places drawn on this computer, brought to life with parallax, character motion and effects.</div>
+                </ChoiceCard>
+              </div>
+            </Field>
+            {animated && (
+              <div className="mb-6 space-y-4 rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
+                {health && !health.animation.image.ok && (
+                  <Alert tone="warning" title="The image model is not ready">
+                    {health.animation.image.message} Without it, scenes use stock pictures with animated effects, and no characters appear.
+                  </Alert>
+                )}
+                <Field label="Art style" hint="Every character and place in this video is drawn in this style.">
+                  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {options.animation.art_styles.map((a) => (
+                      <ChoiceCard key={a.id} selected={artStyle === a.id} onClick={() => setArtStyle(a.id)}>
+                        <div className="text-sm font-medium text-white">{a.label}</div>
+                        <div className="mt-0.5 text-xs leading-snug text-zinc-400">{a.description}</div>
+                      </ChoiceCard>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Animation" hint="How far the camera travels, how much characters move, and how dense the effects are.">
+                  <Segmented value={intensity} onChange={setIntensity} options={options.animation.intensities.map((i) => ({ value: i.id, label: i.label }))} />
+                </Field>
+                <p className="text-xs text-zinc-500">
+                  Drawing takes about 30 seconds per character or place (usually 5–9 per video), plus a minute or two to load the model.
+                </p>
+              </div>
+            )}
             <div className="grid gap-6 md:grid-cols-2">
               <Field label="Duration">
                 <div className="grid grid-cols-2 gap-2">
@@ -177,7 +222,7 @@ function CreateForm() {
             </div>
           </Card>
 
-          <Card title="3 · Visual style">
+          <Card title={animated ? "3 · Colour, captions & transitions" : "3 · Visual style"}>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {options.styles.map((s) => (
                 <ChoiceCard key={s.id} selected={style === s.id} onClick={() => setStyle(s.id)}>
@@ -274,6 +319,7 @@ function CreateForm() {
             <dl className="space-y-2 text-sm">
               {[
                 ["Source", mode === "topic" ? topic || "—" : `${title || "Untitled"} (${scriptWords} words)`],
+                ["Type", animated ? `Animated · ${options.animation.art_styles.find((a) => a.id === artStyle)?.label ?? artStyle}` : "Stock footage"],
                 ["Length", duration === 60 ? "1 minute" : "2 minutes"],
                 ["Format", aspect],
                 ["Style", options.styles.find((s) => s.id === style)?.label],
@@ -297,7 +343,9 @@ function CreateForm() {
               {review ? "Generate script & scenes" : "Generate video"}
             </Button>
             <p className="mt-2 text-center text-xs text-zinc-500">
-              {review ? "Usually under a minute." : `A ${duration / 60}-minute video usually takes 1–3 minutes.`}
+              {animated
+                ? (review ? "Drawing the art usually takes 4–8 minutes." : "Usually 6–12 minutes, mostly drawing the art.")
+                : (review ? "Usually under a minute." : `A ${duration / 60}-minute video usually takes 1–3 minutes.`)}
             </p>
           </Card>
         </div>

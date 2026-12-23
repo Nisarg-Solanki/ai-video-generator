@@ -55,6 +55,14 @@ class OllamaProvider(LLMProvider):
         resp.raise_for_status()
         return [m.get("name", "") for m in resp.json().get("models", [])]
 
+    def release(self) -> None:
+        """Ask Ollama to unload the model now (it would otherwise stay in memory for 10 minutes)."""
+        try:
+            with httpx.Client(timeout=10) as client:
+                client.post(f"{self.base_url}/api/generate", json={"model": self.model, "keep_alive": 0})
+        except httpx.HTTPError:
+            pass  # not running: nothing to free
+
     def health(self) -> ProviderHealth:
         try:
             models = self.list_models()

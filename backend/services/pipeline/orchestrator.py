@@ -26,10 +26,28 @@ PLANS: dict[str, list[tuple[str, float]]] = {
     "voice": [("voice", 1.0)],
     "regenerate_scene": [("scene", 0.3), ("media", 0.3), ("voice", 0.4)],
     "scene_media": [("media", 1.0)],
+    "art": [("art", 1.0)],
 }
 STAGE_LABELS = {"script": "Writing script", "scenes": "Planning scenes", "media": "Finding stock media",
                 "voice": "Generating voice-over & captions", "fit": "Fitting duration", "render": "Rendering video",
-                "scene": "Re-planning scene"}
+                "scene": "Re-planning scene", "direct": "Directing scenes",
+                "art": "Drawing characters & places"}
+
+
+def animated_plan(plan: list[tuple[str, float]], job_type: str) -> list[tuple[str, float]]:
+    """Animated mode swaps stock-media search for directing (prepare) and drawing the art."""
+    out: list[tuple[str, float]] = []
+    for name, weight in plan:
+        if name != "media":
+            out.append((name, weight))
+        elif job_type in ("prepare", "full"):
+            out += [("direct", weight * 0.15), ("art", weight * 0.85)]
+        else:
+            out.append(("art", weight))
+    if job_type == "full":  # drawing takes a few minutes; rendering an animated scene is about real time
+        out = [(n, w * (2.2 if n == "art" else 1.0)) for n, w in out]
+    total = sum(w for _, w in out)
+    return [(n, w / total) for n, w in out]
 
 
 class Pipeline:
@@ -52,6 +70,9 @@ class Pipeline:
             plan = [("media", 0.08), ("voice", 0.15), ("fit", 0.03), ("render", 0.74)]
         if job_type == "regenerate_scene" and payload.get("rerender"):
             plan = [("scene", 0.15), ("media", 0.15), ("voice", 0.15), ("render", 0.55)]
+        animated = project.is_animated
+        if animated:
+            plan = animated_plan(plan, job_type)
         bounds: dict[str, tuple[float, float]] = {}
         acc = 0.0
         for name, weight in plan:
@@ -81,10 +102,21 @@ class Pipeline:
                 self.reporter.stage_done(f"{len(project.scenes)} scenes planned")
             else:
                 self.reporter.stage_done("Using existing scenes")
-            begin("media")
-            steps.ensure_media(self.session, project, self.registry, progress)
-            review = sum(1 for s in project.scenes if s.media_needs_review)
-            self.reporter.stage_done(f"Media ready ({review} scene(s) need review)" if review else "Media ready")
+            if animated:
+                begin("direct")
+                steps.direct_scenes(self.session, project, self.registry, progress,
+                                    force=force or bool(payload.get("replan")) or bool(payload.get("recast")))
+                n_chars = sum(1 for a in project.art_assets if a.kind == "character")
+                n_places = sum(1 for a in project.art_assets if a.kind == "place")
+                self.reporter.stage_done(f"Cast {n_chars} character(s) and {n_places} place(s)")
+                begin("art")
+                steps.ensure_art(self.session, project, self.registry, progress, self.reporter.check)
+                self.reporter.stage_done(self._art_summary(project))
+            else:
+                begin("media")
+                steps.ensure_media(self.session, project, self.registry, progress)
+                review = sum(1 for s in project.scenes if s.media_needs_review)
+                self.reporter.stage_done(f"Media ready ({review} scene(s) need review)" if review else "Media ready")
             project.status = "ready"
             if job_type == "prepare":
                 return {"scenes": len(project.scenes)}
@@ -94,11 +126,18 @@ class Pipeline:
             begin("scene")
             self._regenerate_scene(project, scene, payload)
             self.reporter.stage_done("Scene re-planned")
-            begin("media")
-            if payload.get("new_media", True):
-                search, download = steps.media_services(self.registry, project)
-                steps.auto_media_for_scene(self.session, project, scene, search, download, avoid_current=True)
-            self.reporter.stage_done()
+            if animated:
+                begin("art")
+                if payload.get("new_media", True):  # shown as "Re-direct the animation" in animated mode
+                    steps.direct_scenes(self.session, project, self.registry, progress, only=scene)
+                steps.ensure_art(self.session, project, self.registry, progress, self.reporter.check)
+                self.reporter.stage_done()
+            else:
+                begin("media")
+                if payload.get("new_media", True):
+                    search, download = steps.media_services(self.registry, project)
+                    steps.auto_media_for_scene(self.session, project, scene, search, download, avoid_current=True)
+                self.reporter.stage_done()
             begin("voice")
             steps.voice_for_scene(self.session, project, scene, self.registry)
             steps.captions_for_scene(project, scene, self.registry)
@@ -114,6 +153,13 @@ class Pipeline:
             self.reporter.stage_done()
             return {"scene_id": scene.id, "media_asset_id": asset.id, "needs_review": scene.media_needs_review}
 
+        if job_type == "art":
+            begin("art")
+            steps.ensure_art(self.session, project, self.registry, progress, self.reporter.check,
+                             redraw_asset_id=payload.get("asset_id"))
+            self.reporter.stage_done(self._art_summary(project))
+            return {"art": len(project.art_assets)}
+
         if job_type == "voice":
             begin("voice")
             steps.ensure_voice_and_captions(self.session, project, self.registry, progress)
@@ -121,8 +167,12 @@ class Pipeline:
             return {"scenes": len(project.scenes)}
 
         if job_type == "render":
-            begin("media")
-            steps.ensure_media(self.session, project, self.registry, progress)
+            if animated:
+                begin("art")
+                steps.ensure_art(self.session, project, self.registry, progress, self.reporter.check)
+            else:
+                begin("media")
+                steps.ensure_media(self.session, project, self.registry, progress)
             self.reporter.stage_done()
 
         if job_type in ("full", "render"):
@@ -142,6 +192,18 @@ class Pipeline:
             self.reporter.stage_done(f"Rendered {video.duration:.1f}s video")
             result = {"render_id": video.id, "duration": video.duration, "path": video.path}
         return result
+
+    @staticmethod
+    def _art_summary(project: Project) -> str:
+        ready = sum(1 for a in project.art_assets if a.status == "ready")
+        failed = sum(1 for a in project.art_assets if a.status == "failed")
+        review = sum(1 for s in project.scenes if s.media_needs_review)
+        msg = f"Art ready: {ready} drawn"
+        if failed:
+            msg += f", {failed} failed"
+        if review:
+            msg += f" ({review} scene(s) need review)"
+        return msg
 
     def _scene(self, scene_id: str | None) -> Scene:
         scene = self.session.get(Scene, scene_id) if scene_id else None
